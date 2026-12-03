@@ -156,12 +156,12 @@ public class RemoteWakePlugin extends Plugin {
                         savedBrightness = lp.screenBrightness;
                         brightnessDimmed = true;
                     }
-                    lp.screenBrightness = 0.01f;
+                    lp.screenBrightness = 0f;
                     activity.getWindow().setAttributes(lp);
                 } catch (Exception ignored) { }
                 clearKeepFlags(activity);
                 if (keepCpu) {
-                    /* Schermo può spegnersi, CPU resta per stream audio / handoff TV→radio */
+                    /* Schermo off, CPU resta per stream audio / audio video TV */
                     softStandbyCpu = true;
                     acquireCpuLock(activity.getApplicationContext(), 6 * 60 * 60 * 1000L);
                 } else {
@@ -192,7 +192,7 @@ public class RemoteWakePlugin extends Plugin {
             return;
         }
         double level = call.getDouble("level", 0.06);
-        float clamped = (float) Math.max(0.01, Math.min(1.0, level));
+        float clamped = (float) Math.max(0.0, Math.min(1.0, level));
         activity.runOnUiThread(() -> {
             try {
                 WindowManager.LayoutParams lp = activity.getWindow().getAttributes();

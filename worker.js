@@ -585,17 +585,12 @@ function stripIcyMetadata(body, metaint) {
   });
 }
 
-/* Il WebView del tablet manda Range: bytes=0- e, se la diretta risponde 200,
-   legge pochi secondi e chiude. Il numero è l'offset della sua cache, non un punto del file. */
+/* Il WebView spezza la diretta in blocchi da 32 KB se vede Accept-Ranges.
+   Al secondo blocco la canzone muore. Una diretta è un solo flusso, senza range. */
 function liveBodyResponse(request, body, headers) {
-  headers.set('Accept-Ranges', 'bytes');
-  const range = request?.headers?.get('Range') || '';
-  const match = /^bytes=(\d+)-/i.exec(range);
-  if (!match) return new Response(body, { status: 200, headers });
-  const start = Number(match[1]);
-  const total = start + 2000000000;
-  headers.set('Content-Range', `bytes ${start}-${total - 1}/${total}`);
-  return new Response(body, { status: 206, headers });
+  headers.set('Accept-Ranges', 'none');
+  headers.delete('Content-Range');
+  return new Response(body, { status: 200, headers });
 }
 
 async function proxyStream(target, hops = 0, request = null) {

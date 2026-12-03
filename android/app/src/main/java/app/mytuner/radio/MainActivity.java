@@ -1,6 +1,8 @@
 package app.mytuner.radio;
 
+import android.Manifest;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -10,8 +12,13 @@ import android.provider.Settings;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
+import android.webkit.PermissionRequest;
+import android.webkit.WebChromeClient;
 import android.webkit.WebView;
 
+import androidx.annotation.NonNull;
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -19,13 +26,16 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.BridgeWebChromeClient;
 
 import org.json.JSONObject;
 
 public class MainActivity extends BridgeActivity {
+    private static final int REQ_CAMERA_PERMISSION = 45021;
     private static long lastAlarmInjectAt = 0;
     private final Handler immersiveHandler = new Handler(Looper.getMainLooper());
     private boolean immersiveListenerBound = false;
+    private PermissionRequest pendingCameraWebRequest = null;
     private final Runnable rehideSystemBars = this::applyImmersiveFullscreen;
 
     @Override
@@ -34,12 +44,73 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(NativeCastPlugin.class);
         registerPlugin(WhatsAppNotifyPlugin.class);
         super.onCreate(savedInstanceState);
+        installCameraPermissionBridge();
         bindImmersiveListener();
         applyImmersiveFullscreen();
         try {
             com.google.android.gms.cast.framework.CastContext.getSharedInstance(this);
         } catch (Exception ignored) { }
         handleRemoteIntent(getIntent());
+    }
+
+    private void installCameraPermissionBridge() {
+        try {
+            WebView web = getBridge() != null ? getBridge().getWebView() : null;
+            if (web == null) return;
+            web.setWebChromeClient(new BridgeWebChromeClient(getBridge()) {
+                @Override
+                public void onPermissionRequest(final PermissionRequest request) {
+                    if (request == null) return;
+                    String[] resources = request.getResources();
+                    boolean wantsVideo = false;
+                    if (resources != null) {
+                        for (String r : resources) {
+                            if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r)) {
+                                wantsVideo = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (!wantsVideo) {
+                        super.onPermissionRequest(request);
+                        return;
+                    }
+                    runOnUiThread(() -> {
+                        if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.CAMERA)
+                            == PackageManager.PERMISSION_GRANTED) {
+                            try {
+                                request.grant(new String[] { PermissionRequest.RESOURCE_VIDEO_CAPTURE });
+                            } catch (Exception ignored) { }
+                        } else {
+                            if (pendingCameraWebRequest != null) {
+                                try { pendingCameraWebRequest.deny(); } catch (Exception ignored) { }
+                            }
+                            pendingCameraWebRequest = request;
+                            ActivityCompat.requestPermissions(
+                                MainActivity.this,
+                                new String[] { Manifest.permission.CAMERA },
+                                REQ_CAMERA_PERMISSION
+                            );
+                        }
+                    });
+                }
+            });
+        } catch (Exception ignored) { }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
+        if (requestCode == REQ_CAMERA_PERMISSION && pendingCameraWebRequest != null) {
+            PermissionRequest req = pendingCameraWebRequest;
+            pendingCameraWebRequest = null;
+            boolean ok = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            try {
+                if (ok) req.grant(new String[] { PermissionRequest.RESOURCE_VIDEO_CAPTURE });
+                else req.deny();
+            } catch (Exception ignored) { }
+            return;
+        }
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
     }
 
     @Override

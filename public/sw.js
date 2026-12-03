@@ -1,12 +1,15 @@
 /* MyTuner — PWA + guardian standby (presenza Connect di backup, non sostituisce la pagina) */
-const CACHE = 'mytuner-fs-v332';
+const CACHE = 'mytuner-fs-v528';
 const ASSETS = [
   '/',
   '/index.html',
   '/css/radio.css',
-  '/css/radio.css?v=252',
+  '/css/radio.css?v=528',
   '/js/main.js',
-  '/js/main.js?v=252',
+  '/js/main.js?v=528',
+  '/audio/casio-beep.mp3',
+  '/audio/alarm-casio.mp3',
+  '/audio/alarm-leggera-musicale.mp3',
   '/img/skins/vintage-50-screw.png',
   '/img/skins/vintage-50-mono-track.png',
   '/img/skins/vintage-50-mono-knob.png',
@@ -44,6 +47,7 @@ const ASSETS = [
   '/img/skins/vintage-50-dial.jpg',
   '/img/skins/vintage-50-speaker.jpg',
   '/img/skins/classic-7080-thumb.jpg',
+  '/img/skins/mini50-thumb.jpg',
   '/js/native-bridge.js',
   '/js/vendor/hls.min.js',
   '/fonts/DSEG7Classic-Bold.woff2',
@@ -56,8 +60,6 @@ const ASSETS = [
   '/icons/favicon-32.png',
   '/img/bg/scaffale-legno-noce.jpg',
   '/img/bg/scaffale-panoramico.jpg',
-  '/img/bg/soggiorno-radio-lontano.jpg',
-  '/img/bg/soggiorno-radio-vicino.jpg',
   '/img/bg/soggiorno-vuoto.jpg',
   '/img/bg/soggiorno-stanza-parete.jpg',
   '/js/scene-approach-3d.js',
@@ -67,9 +69,9 @@ const ASSETS = [
   '/img/bg/laccata-grigia.png',
   '/img/bg/acciaio-incassato.png',
   '/img/bg/soggiorno-chiaro.jpg',
-  '/img/bg/banco-falegname.jpg',
   '/img/bg/banco-falegname-lontano.jpg',
   '/img/bg/banco-falegname-vuoto.jpg',
+  '/img/bg/banco-falegname-hq.jpg',
   '/img/bg/banco-falegname-parete.jpg'
   /* radio.glb (~15MB): NON in precache — satura la rete allo start e ritarda lo sfondo */
 ];

@@ -334,11 +334,13 @@ public class NativeCastPlugin extends Plugin {
         String url = call.getString("url", "");
         String title = call.getString("title", "MyTuner");
         String contentType = call.getString("contentType", "audio/mpeg");
+        String mediaKind = call.getString("mediaKind", "audio");
         String image = call.getString("image", null);
         if (url == null || url.isEmpty()) {
             call.reject("URL mancante");
             return;
         }
+        final boolean isVideo = "video".equalsIgnoreCase(mediaKind);
         main.post(() -> {
             try {
                 CastContext ctx = ensureCastContext();
@@ -352,15 +354,24 @@ public class NativeCastPlugin extends Plugin {
                     call.reject("RemoteMediaClient assente");
                     return;
                 }
-                MediaMetadata meta = new MediaMetadata(MediaMetadata.MEDIA_TYPE_MUSIC_TRACK);
+                MediaMetadata meta = new MediaMetadata(
+                    isVideo ? MediaMetadata.MEDIA_TYPE_MOVIE : MediaMetadata.MEDIA_TYPE_MUSIC_TRACK
+                );
                 meta.putString(MediaMetadata.KEY_TITLE, title != null ? title : "MyTuner");
-                meta.putString(MediaMetadata.KEY_ARTIST, "MyTuner Radio");
+                if (isVideo) {
+                    meta.putString(MediaMetadata.KEY_SUBTITLE, "MyTuner TV");
+                } else {
+                    meta.putString(MediaMetadata.KEY_ARTIST, "MyTuner Radio");
+                }
                 if (image != null && !image.isEmpty()) {
                     try { meta.addImage(new WebImage(Uri.parse(image))); } catch (Exception ignored) { }
                 }
+                String mime = (contentType != null && !contentType.isEmpty())
+                    ? contentType
+                    : (isVideo ? "application/x-mpegURL" : "audio/mpeg");
                 MediaInfo info = new MediaInfo.Builder(url)
                     .setStreamType(MediaInfo.STREAM_TYPE_LIVE)
-                    .setContentType(contentType != null && !contentType.isEmpty() ? contentType : "audio/mpeg")
+                    .setContentType(mime)
                     .setMetadata(meta)
                     .build();
                 client.load(new MediaLoadRequestData.Builder()
@@ -370,6 +381,7 @@ public class NativeCastPlugin extends Plugin {
                 JSObject ret = new JSObject();
                 ret.put("ok", true);
                 ret.put("url", url);
+                ret.put("mediaKind", isVideo ? "video" : "audio");
                 call.resolve(ret);
             } catch (Exception e) {
                 call.reject("Load Cast: " + e.getMessage());

@@ -1,8 +1,10 @@
-const APP_VERSION = 'v332';
+const APP_VERSION = 'v528';
+/* PROVA Classic 70/80: facciata gameplay live proiettata 3D sul cabinet (false = torna esatto a v446) */
+const CLASSIC_LIVE_FACE_3D = true;
 
 /* Skin radio: dichiarato subito (paintDial gira prima del blocco skin in fondo) */
 const RADIO_SKIN_KEY = 'mytuner-radio-skin-v1';
-const RADIO_SKIN_IDS = new Set(['', 'vintage50']);
+const RADIO_SKIN_IDS = new Set(['', 'vintage50', 'mini50']);
 let radioSkinId = '';
 
 /* Hub remoto: in APK/offline gli asset sono locali (Capacitor), API/stream restano sul worker */
@@ -660,6 +662,13 @@ const freqFm = document.getElementById('freqFm');
 const freqAm = document.getElementById('freqAm');
 const dialNeedle = document.getElementById('dialNeedle');
 const vintageNeedle = document.getElementById('vintageNeedle');
+const mini50Needle = document.getElementById('mini50Needle');
+const mini50ToneSlider = document.getElementById('mini50ToneSlider');
+const mini50ToneThumb = document.getElementById('mini50ToneThumb');
+const mini50ToneKnob = document.getElementById('mini50ToneKnob');
+const mini50ToneSpin = document.getElementById('mini50ToneSpin');
+const mini50BtnFm = document.getElementById('mini50BtnFm');
+const mini50BtnAm = document.getElementById('mini50BtnAm');
 const bandFm = document.getElementById('bandFm');
 const bandAm = document.getElementById('bandAm');
 const v50LampFm = document.getElementById('v50LampFm');
@@ -876,6 +885,7 @@ const castUi = {
   loading: false,
   loadSeq: 0,
   contentUrl: '',
+  pendingKey: '',
   native: false,
   pickerOpen: false,
   routes: [],
@@ -1625,6 +1635,11 @@ function clearIosBackgroundAudio() {
 function enterIosBackgroundAudio() {
   if (!isIOS || castUi.casting) return;
   if (!state.power || state.stopped) return;
+  /* TV: tieni l’audio del <video> (stessa canzone), niente salto al canale radio */
+  if (isTvMode()) {
+    try { handoffTvAudioForStandby(); } catch (e) { /* ignore */ }
+    return;
+  }
   const url = engine.currentUrl || state.locked?.url || iosBgUrl || nearest().station?.url;
   if (!url) return;
   iosBgUrl = url;
@@ -2430,6 +2445,10 @@ function nearestSticky() {
   return near;
 }
 
+function supportsVideoSkin() {
+  return radioSkinId === '';
+}
+
 function isTvMode() {
   return state.viewMode === 'video';
 }
@@ -2463,16 +2482,63 @@ function findDialMatch(prev) {
     const byVid = list.find((s) => (s.video || videoForStation(s.name)) === prevVid);
     if (byVid) return byVid;
   }
+  const rawPrev = String(prev.name || '').toLowerCase().replace(/\s+/g, ' ').trim();
+  /* 105 Zoo TV → Radio 105 sul dial radio */
+  if (/\b105\b/.test(rawPrev)) {
+    const r105 = list.find((s) => /\b105\b/i.test(String(s.name || '')));
+    if (r105) return r105;
+  }
   /* Stessa frequenza se il brand c’è ancora sul dial */
   const byFreq = list.find((s) => Math.abs(s.freq - prev.freq) < 0.05);
   if (byFreq) return byFreq;
-  const key = String(prev.name || '').toLowerCase().replace(/\s+/g, ' ').trim()
-    .replace(/\s+tv$/i, '').replace(/\s+network$/i, '');
+  const clean = (txt) => String(txt || '').toLowerCase().replace(/\s+/g, ' ').trim()
+    .replace(/\s+social(\s+tv)?$/i, '')
+    .replace(/\s+zoo(\s+tv)?$/i, '')
+    .replace(/\s+tv$/i, '')
+    .replace(/\s+network$/i, '')
+    .trim();
+  const key = clean(prev.name);
   return list.find((s) => {
-    const n = String(s.name || '').toLowerCase().replace(/\s+/g, ' ').trim()
-      .replace(/\s+tv$/i, '').replace(/\s+network$/i, '');
+    const n = clean(s.name);
     return n === key || n.includes(key) || key.includes(n);
   }) || null;
+}
+
+/* Trova sempre lo stream AUDIO radio reale (catalog.fm / FALLBACK.fm) gemello di un canale TV */
+function findRadioAudioTwin(station) {
+  if (!station) return null;
+  const src = (catalog.fm && catalog.fm.length) ? catalog.fm : FALLBACK.fm;
+  const list = applyBrandFreqs(src.map((s) => withVideo({ ...s })));
+  const vid = station.video || videoForStation(station.name);
+  if (vid) {
+    const byVid = list.find((s) => s.url && (s.video || videoForStation(s.name)) === vid);
+    if (byVid) return byVid;
+  }
+  const raw = String(station.name || '').toLowerCase().replace(/\s+/g, ' ').trim();
+  if (/\b105\b/.test(raw)) {
+    const r105 = list.find((s) => s.url && /\b105\b/i.test(String(s.name || '')));
+    if (r105) return r105;
+  }
+  if (Number.isFinite(station.freq)) {
+    const byFreq = list.find((s) => s.url && Math.abs(s.freq - station.freq) < 0.05);
+    if (byFreq) return byFreq;
+  }
+  const clean = (txt) => String(txt || '').toLowerCase().replace(/\s+/g, ' ').trim()
+    .replace(/\s+social(\s+tv)?$/i, '')
+    .replace(/\s+zoo(\s+tv)?$/i, '')
+    .replace(/\s+tv$/i, '')
+    .replace(/\s+network$/i, '')
+    .trim();
+  const key = clean(station.name);
+  if (key) {
+    const byName = list.find((s) => {
+      if (!s.url) return false;
+      const n = clean(s.name);
+      return n === key || n.includes(key) || key.includes(n);
+    });
+    if (byName) return byName;
+  }
+  return list.find((s) => Boolean(s.url)) || null;
 }
 
 function lockOf(dist) {
@@ -2663,9 +2729,9 @@ function stationHasVideo() {
 }
 
 function paintViewAvail() {
-  /* In TV il dial è già solo radiovisione; in RADIO verde = esiste versione TV */
+  /* In TV il dial è già solo radiovisione; in RADIO verde = esiste versione TV (solo Classic 70/80) */
   let has = false;
-  if (state.power) {
+  if (state.power && supportsVideoSkin()) {
     if (state.viewMode === 'video') {
       const near = nearest();
       has = Boolean(state.locked || (near.station && lockOf(near.dist) > 0.78));
@@ -2718,6 +2784,7 @@ function latchVideoAudio(on) {
       return;
     }
     muteTabletAudio(true);
+    try { if (engine.ready) engine.silence(); } catch (e) { /* ignore */ }
     stationVideo.muted = false;
     setStationVideoGain();
     videoAudioLatched = true;
@@ -2764,10 +2831,16 @@ function playStationVideo(url) {
   if (stationVideo.dataset.url === url && (hlsPlayer || !stationVideo.error)) {
     if (stationVideo.paused) {
       hideCrtSignal();
+      try { if (hlsPlayer) hlsPlayer.startLoad(-1); } catch (e) { /* ignore */ }
       stationVideo.play().then(() => {
         latchVideoAudio(true);
         armCrtReveal();
-      }).catch(() => {});
+      }).catch(() => {
+        if (state.viewMode === 'video' && state.power && !state.stopped) {
+          delete stationVideo.dataset.url;
+          playStationVideo(url);
+        }
+      });
     } else if (stationVideo.readyState >= 2 && stationVideo.currentTime > 0.05) {
       latchVideoAudio(true);
       showCrtSignal();
@@ -2815,10 +2888,26 @@ function playStationVideo(url) {
   };
 
   stationVideo.preload = 'auto';
+  stationVideo.crossOrigin = 'anonymous';
+  stationVideo.dataset.cors = '1';
 
   if (stationVideo.canPlayType('application/vnd.apple.mpegurl')) {
+    let retriedNoCors = false;
+    const onNativeFail = () => {
+      if (!alive()) return;
+      if (!retriedNoCors && stationVideo.crossOrigin === 'anonymous') {
+        retriedNoCors = true;
+        stationVideo.dataset.cors = '0';
+        stationVideo.removeAttribute('crossorigin');
+        stationVideo.crossOrigin = null;
+        stationVideo.src = url;
+        stationVideo.play().then(startReveal).catch(onFail);
+        return;
+      }
+      onFail();
+    };
     stationVideo.src = url;
-    stationVideo.play().then(startReveal).catch(onFail);
+    stationVideo.play().then(startReveal).catch(onNativeFail);
     return;
   }
   if (window.Hls?.isSupported()) {
@@ -2914,6 +3003,13 @@ function syncVideoView() {
     setCrtHud('PAUSE');
     return;
   }
+  /* Standby TV: non ricaricare l’HLS (evita salti); tieni solo l’URL e l’audio vivo */
+  if (idleStandbyActive && idleStandbyVideoHandoff) {
+    const st = activeVideoStation();
+    const u = stationVideoUrl(st);
+    if (u) holdVideoUrl = u;
+    return;
+  }
   videoWell?.classList.remove('is-paused');
   let station = activeVideoStation();
   let url = stationVideoUrl(station);
@@ -2960,9 +3056,11 @@ function snapToStation(station, { announce } = {}) {
 
 let settingsSuspendedForVideo = false;
 
-function toggleViewMode() {
+function toggleViewMode(opts = {}) {
   const prev = state.locked || nearest().station;
   const goingTv = state.viewMode !== 'video';
+  /* Il video esiste solo sulla radio Classic 70/80 */
+  if (goingTv && !supportsVideoSkin()) return;
   /* Tasto video ha priorità: chiude subito le impostazioni, poi le ripristina al ritorno */
   if (goingTv) {
     if (isMonitorSettingsOpen()) {
@@ -3004,20 +3102,37 @@ function toggleViewMode() {
   /* Lock già sulla frequenza giusta prima del paint → HLS subito, senza NO SIGNAL */
   paintViewMode();
   paintDial();
+  if (!goingTv) {
+    idleStandbyVideoHandoff = false;
+    idleStandbyAudioUrl = '';
+    try { unbindTvStandbyVideoPause(); } catch (e) { /* ignore */ }
+    if (state.power && !state.stopped && !castUi.casting) {
+      try {
+        engine.start();
+        if (engine.ctx?.state === 'suspended') engine.ctx.resume().catch(() => {});
+        muteTabletAudio(false);
+        engine.setVolume(state.volume / 10);
+      } catch (e) { /* ignore */ }
+    }
+  }
   if (state.power && !state.stopped && match) catchStation(match);
   else if (state.power && !state.stopped) settleTune();
-  flash(goingTv ? 'TV' : 'RADIO', true);
+  /* Cast attivo: in TV manda lo stream video, in RADIO l’audio. */
+  if (castUi.casting && state.power && !state.stopped) {
+    try { syncCastMedia(true); } catch (e) { /* ignore */ }
+  }
+  if (!opts.silent) flash(goingTv ? 'TV' : 'RADIO', true);
   if (!goingTv && settingsSuspendedForVideo) {
     settingsSuspendedForVideo = false;
-    openMonitorSettings(true, { preservePage: true });
+    if (opts.restoreSettings !== false) openMonitorSettings(true, { preservePage: true });
   }
 }
 
 let lastNeedlePct = null;
 let needleAnimToken = 0;
 
-function needlePctForBand(band) {
-  const pad = radioSkinId === 'vintage50' ? 0.8 : 2.2;
+function needlePctForBand(band, skinId = radioSkinId) {
+  const pad = skinId === 'vintage50' ? 0.8 : (skinId === 'mini50' ? 2.0 : 2.2);
   if (band === 'am') {
     return pad + ((state.am - AM.min) / (AM.max - AM.min)) * (100 - pad * 2);
   }
@@ -3026,12 +3141,13 @@ function needlePctForBand(band) {
 
 function setNeedlePosition(pct, { animate = false } = {}) {
   if (!dialNeedle) return;
-  const pad = radioSkinId === 'vintage50' ? 0.8 : 2.2;
+  const pad = radioSkinId === 'vintage50' ? 0.8 : (radioSkinId === 'mini50' ? 2.0 : 2.2);
   const to = clamp(pct, pad, 100 - pad);
   if (!animate || lastNeedlePct == null) {
     needleAnimToken += 1;
     dialNeedle.style.left = `${to}%`;
     if (vintageNeedle) vintageNeedle.style.left = `${to}%`;
+    if (mini50Needle) mini50Needle.style.top = `${to}%`;
     lastNeedlePct = to;
     return;
   }
@@ -3043,9 +3159,11 @@ function setNeedlePosition(pct, { animate = false } = {}) {
     if (token !== needleAnimToken) return;
     const t = Math.min(1, (now - t0) / dur);
     const e = t * t * (3 - 2 * t);
-    const needleLeft = `${from + (to - from) * e}%`;
+    const curPct = from + (to - from) * e;
+    const needleLeft = `${curPct}%`;
     dialNeedle.style.left = needleLeft;
     if (vintageNeedle) vintageNeedle.style.left = needleLeft;
+    if (mini50Needle) mini50Needle.style.top = needleLeft;
     if (t < 1) {
       requestAnimationFrame(step);
       return;
@@ -3101,14 +3219,28 @@ function paintTuneIndicated() {
   if (best) best.classList.add('is-indicated');
 }
 
-function tuneAngle() {
+function tuneAngleForSkin(skinId = radioSkinId) {
   const spec = bandSpec();
   const p = clamp((currentFreq() - spec.min) / (spec.max - spec.min), 0, 1);
-  if (radioSkinId === 'vintage50') {
+  if (skinId === 'vintage50') {
     /* Vintage 50: parte dal 90 (-144°) e arriva massimo all'ultima linea della scala (+150° = 106 sul display) */
     return -144 + p * 294;
   }
+  if (skinId === 'mini50') {
+    /* Mini Radio 50 HD: tacca centrata esattamente a 0° (ore 12) */
+    return -145 + p * 290;
+  }
   return -150 + p * 300;
+}
+
+function tuneAngle() {
+  return tuneAngleForSkin(radioSkinId);
+}
+
+function volumeAngleForSkin(skinId = radioSkinId) {
+  return skinId === 'mini50'
+    ? (-140 + (state.volume / 10) * 280)
+    : (-150 + (state.volume / 10) * 300);
 }
 
 let lastTuneDeg = tuneAngle();
@@ -3149,7 +3281,7 @@ let volAnim = 0;
 
 function paintVolume(opts = {}) {
   const animate = opts.animate !== false;
-  const target = -150 + (state.volume / 10) * 300;
+  const target = volumeAngleForSkin(radioSkinId);
   volKnob.setAttribute('aria-valuenow', state.volume.toFixed(1));
   if (panelZoomMode) showZoomHudVol();
   if (!animate) {
@@ -3198,6 +3330,14 @@ function paintModes() {
   btnBand.classList.toggle('is-right', state.band === 'am');
   btnMono.classList.toggle('is-right', state.stereo);
   btnAuto.classList.toggle('is-right', !state.auto);
+  if (mini50BtnFm) {
+    mini50BtnFm.classList.toggle('is-down', state.band === 'fm');
+    mini50BtnFm.setAttribute('aria-pressed', state.band === 'fm' ? 'true' : 'false');
+  }
+  if (mini50BtnAm) {
+    mini50BtnAm.classList.toggle('is-down', state.band === 'am');
+    mini50BtnAm.setAttribute('aria-pressed', state.band === 'am' ? 'true' : 'false');
+  }
   radio.classList.toggle('band-fm', state.band === 'fm');
   radio.classList.toggle('band-am', state.band === 'am');
   radio.classList.toggle('is-stereo', Boolean(state.stereo));
@@ -3352,8 +3492,14 @@ function followTune(dragging) {
     muteTabletAudio(true);
     const { station, dist } = nearestSticky();
     const lock = station ? lockOf(dist) : 0;
-    state.locked = lock > 0.72 && !remoteLeavingStation(station) ? station : null;
+    const next = lock > 0.72 && !remoteLeavingStation(station) ? station : null;
+    const prevLocked = state.locked;
+    state.locked = next;
     paintStation();
+    /* Dial mentre Cast è attivo: aggiorna TV/radio se la stazione cambia */
+    if (next && next !== prevLocked && state.power && !state.stopped) {
+      try { syncCastMedia(true); } catch (_) { /* ignore */ }
+    }
     return;
   }
   const { station, dist } = nearestSticky();
@@ -3448,6 +3594,10 @@ function catchStation(station) {
       videoWell?.classList.remove('no-signal', 'is-paused');
       playStationVideo(url);
     }
+    /* Cast TV: forza reload HLS sul receiver a ogni cambio canale (tablet/telecomando) */
+    if (castUi.casting && state.power && !state.stopped) {
+      try { syncCastMedia(true); } catch (_) { /* ignore */ }
+    }
     return;
   }
   if (castUi.casting) {
@@ -3483,13 +3633,52 @@ function streamAbsolute(url) {
   return hubUrl(`/stream?u=${encodeURIComponent(url)}`);
 }
 
-/* Cast: URL diretto alla cassa (niente hop Worker = più veloce). Proxy solo se URL non valido. */
+/* Cast: URL diretto alla cassa/TV (niente hop Worker = più veloce). Proxy solo se URL non valido. */
 function castContentUrl(url) {
   try {
     const parsed = new URL(url);
     if (parsed.protocol === 'http:' || parsed.protocol === 'https:') return parsed.href;
   } catch (e) { /* ignore */ }
   return streamAbsolute(url);
+}
+
+function guessCastContentType(url, isVideo = false) {
+  const u = String(url || '').toLowerCase();
+  if (/\.m3u8(\?|#|$)/.test(u) || u.includes('.m3u8') || u.includes('.isml') || u.includes('playlist_video') || u.includes('/playlist.')) {
+    return 'application/x-mpegURL';
+  }
+  if (/\.mpd(\?|#|$)/.test(u)) return 'application/dash+xml';
+  if (/\.(mp4|m4v)(\?|#|$)/.test(u)) return 'video/mp4';
+  if (/\.(aac|m4a)(\?|#|$)/.test(u)) return 'audio/mp4';
+  if (/\.mp3(\?|#|$)/.test(u)) return 'audio/mpeg';
+  return isVideo ? 'application/x-mpegURL' : 'audio/mpeg';
+}
+
+/** In TV: stream video HLS sulla TV Cast; in RADIO: audio. */
+function castMediaPayload(station) {
+  const st = withVideo(station) || station;
+  const wantVideo = isTvMode();
+  const videoUrl = wantVideo ? stationVideoUrl(st) : '';
+  if (videoUrl) {
+    const url = castContentUrl(videoUrl);
+    return {
+      url,
+      contentType: guessCastContentType(url, true),
+      isVideo: true,
+      title: st.name || 'MyTuner',
+      image: logoUrlForStation(st) || undefined,
+      audioFallbackUrl: castContentUrl(st.url)
+    };
+  }
+  const url = castContentUrl(st.url);
+  return {
+    url,
+    contentType: guessCastContentType(url, false),
+    isVideo: false,
+    title: st.name || 'MyTuner',
+    image: logoUrlForStation(st) || undefined,
+    audioFallbackUrl: ''
+  };
 }
 
 function muteTabletAudio(on) {
@@ -3621,6 +3810,22 @@ function initCast() {
   }
 }
 
+function buildWebCastLoadRequest(payload) {
+  const mediaInfo = new chrome.cast.media.MediaInfo(payload.url, payload.contentType || 'audio/mpeg');
+  mediaInfo.streamType = chrome.cast.media.StreamType.LIVE;
+  if (payload.isVideo) {
+    mediaInfo.metadata = new chrome.cast.media.GenericMediaMetadata();
+    mediaInfo.metadata.metadataType = chrome.cast.media.MetadataType.GENERIC;
+    mediaInfo.metadata.title = payload.title || 'MyTuner';
+    mediaInfo.metadata.subtitle = 'MyTuner TV';
+  } else {
+    mediaInfo.metadata = new chrome.cast.media.MusicTrackMediaMetadata();
+    mediaInfo.metadata.title = payload.title || 'MyTuner';
+    mediaInfo.metadata.artist = 'MyTuner';
+  }
+  return new chrome.cast.media.LoadRequest(mediaInfo);
+}
+
 async function syncNativeCastMedia(force = false) {
   if (!castUi.native || !castUi.casting || !state.power || state.stopped) return;
   const station = state.locked || nearest().station;
@@ -3628,8 +3833,10 @@ async function syncNativeCastMedia(force = false) {
     flash('NO SIGNAL', true);
     return;
   }
-  const contentUrl = castContentUrl(station.url);
-  if (!force && castUi.contentUrl === contentUrl) {
+  const payload = castMediaPayload(station);
+  const contentKey = `${payload.isVideo ? 'v' : 'a'}|${payload.url}`;
+  /* Stesso contenuto già sul receiver / già in load: non rilanciare */
+  if (castUi.contentUrl === contentKey || (castUi.loading && castUi.pendingKey === contentKey)) {
     muteTabletAudio(true);
     setCastVolume(state.volume / 10);
     return;
@@ -3637,30 +3844,52 @@ async function syncNativeCastMedia(force = false) {
   if (castUi.loading && !force) return;
   const seq = ++castUi.loadSeq;
   castUi.loading = true;
+  castUi.pendingKey = contentKey;
   try {
     muteTabletAudio(true);
     await window.MyTunerNative.castLoadMedia({
-      url: contentUrl,
-      title: station.name || 'MyTuner',
-      contentType: 'audio/mpeg',
-      image: logoUrlForStation(station) || undefined
+      url: payload.url,
+      title: payload.title,
+      contentType: payload.contentType,
+      mediaKind: payload.isVideo ? 'video' : 'audio',
+      image: payload.image
     });
     if (seq !== castUi.loadSeq) return;
-    castUi.contentUrl = contentUrl;
+    castUi.contentUrl = contentKey;
+    castUi.pendingKey = '';
     setCastVolume(state.volume / 10);
-    flash(`CAST  ${station.name}`, true);
+    flash(payload.isVideo ? `CAST TV  ${station.name}` : `CAST  ${station.name}`, true);
   } catch (e) {
     if (seq !== castUi.loadSeq) return;
-    if (contentUrl !== streamAbsolute(station.url)) {
+    /* Video Cast fallito → prova audio della stessa stazione. */
+    if (payload.isVideo && payload.audioFallbackUrl) {
+      try {
+        await window.MyTunerNative.castLoadMedia({
+          url: payload.audioFallbackUrl,
+          title: payload.title,
+          contentType: guessCastContentType(payload.audioFallbackUrl, false),
+          mediaKind: 'audio',
+          image: payload.image
+        });
+        if (seq !== castUi.loadSeq) return;
+        castUi.contentUrl = `a|${payload.audioFallbackUrl}`;
+        muteTabletAudio(true);
+        setCastVolume(state.volume / 10);
+        flash(`CAST AUDIO  ${station.name}`, true);
+        return;
+      } catch (eVid) { /* fall through */ }
+    }
+    if (payload.url !== streamAbsolute(station.url)) {
       try {
         const proxyUrl = streamAbsolute(station.url);
         await window.MyTunerNative.castLoadMedia({
           url: proxyUrl,
-          title: station.name || 'MyTuner',
-          contentType: 'audio/mpeg'
+          title: payload.title,
+          contentType: 'audio/mpeg',
+          mediaKind: 'audio'
         });
         if (seq !== castUi.loadSeq) return;
-        castUi.contentUrl = proxyUrl;
+        castUi.contentUrl = `a|${proxyUrl}`;
         muteTabletAudio(true);
         setCastVolume(state.volume / 10);
         flash(`CAST  ${station.name}`, true);
@@ -3685,8 +3914,11 @@ async function syncCastMedia(force = false) {
     flash('NO SIGNAL', true);
     return;
   }
-  const contentUrl = castContentUrl(station.url);
-  if (!force && castUi.contentUrl === contentUrl && session.getMediaSession()) {
+  const payload = castMediaPayload(station);
+  const contentKey = `${payload.isVideo ? 'v' : 'a'}|${payload.url}`;
+  /* Stesso contenuto già sul receiver / già in load: non rilanciare */
+  if ((castUi.contentUrl === contentKey && session.getMediaSession())
+    || (castUi.loading && castUi.pendingKey === contentKey)) {
     muteTabletAudio(true);
     setCastVolume(state.volume / 10);
     return;
@@ -3694,25 +3926,38 @@ async function syncCastMedia(force = false) {
   if (castUi.loading && !force) return;
   const seq = ++castUi.loadSeq;
   castUi.loading = true;
+  castUi.pendingKey = contentKey;
   try {
-    const mediaInfo = new chrome.cast.media.MediaInfo(contentUrl, 'audio/mpeg');
-    mediaInfo.streamType = chrome.cast.media.StreamType.LIVE;
-    mediaInfo.metadata = new chrome.cast.media.MusicTrackMediaMetadata();
-    mediaInfo.metadata.title = station.name;
-    mediaInfo.metadata.artist = 'MyTuner';
-    const request = new chrome.cast.media.LoadRequest(mediaInfo);
-    /* Load subito sulla cassa; mute tablet non blocca */
-    const loading = session.loadMedia(request);
+    const loading = session.loadMedia(buildWebCastLoadRequest(payload));
     muteTabletAudio(true);
     await loading;
     if (seq !== castUi.loadSeq) return;
-    castUi.contentUrl = contentUrl;
+    castUi.contentUrl = contentKey;
+    castUi.pendingKey = '';
     setCastVolume(state.volume / 10);
-    flash(`CAST  ${station.name}`, true);
+    flash(payload.isVideo ? `CAST TV  ${station.name}` : `CAST  ${station.name}`, true);
   } catch (e) {
     if (seq !== castUi.loadSeq) return;
+    /* Video Cast fallito → prova audio della stessa stazione. */
+    if (payload.isVideo && payload.audioFallbackUrl) {
+      try {
+        const audioPayload = {
+          url: payload.audioFallbackUrl,
+          contentType: guessCastContentType(payload.audioFallbackUrl, false),
+          isVideo: false,
+          title: payload.title
+        };
+        await session.loadMedia(buildWebCastLoadRequest(audioPayload));
+        if (seq !== castUi.loadSeq) return;
+        castUi.contentUrl = `a|${payload.audioFallbackUrl}`;
+        muteTabletAudio(true);
+        setCastVolume(state.volume / 10);
+        flash(`CAST AUDIO  ${station.name}`, true);
+        return;
+      } catch (eVid) { /* fall through */ }
+    }
     /* Fallback: proxy Worker se l’URL diretto non va */
-    if (contentUrl !== streamAbsolute(station.url)) {
+    if (payload.url !== streamAbsolute(station.url)) {
       try {
         const proxyUrl = streamAbsolute(station.url);
         const mediaInfo = new chrome.cast.media.MediaInfo(proxyUrl, 'audio/mpeg');
@@ -3722,7 +3967,7 @@ async function syncCastMedia(force = false) {
         mediaInfo.metadata.artist = 'MyTuner';
         await session.loadMedia(new chrome.cast.media.LoadRequest(mediaInfo));
         if (seq !== castUi.loadSeq) return;
-        castUi.contentUrl = proxyUrl;
+        castUi.contentUrl = `a|${proxyUrl}`;
         muteTabletAudio(true);
         setCastVolume(state.volume / 10);
         flash(`CAST  ${station.name}`, true);
@@ -4179,7 +4424,14 @@ function settleTune() {
     state.locked = station && lock > 0.48 && !remoteLeavingStation(station) ? station : state.locked;
     if (remoteLeavingStation(station)) state.locked = null;
     paintStation();
-    syncCastMedia(false);
+    /* Se l’URL Cast è cambiato (o un load è ancora in corso), forza il reload */
+    let forceCast = false;
+    if (state.locked) {
+      const payload = castMediaPayload(state.locked);
+      const key = `${payload.isVideo ? 'v' : 'a'}|${payload.url}`;
+      forceCast = key !== castUi.contentUrl;
+    }
+    syncCastMedia(forceCast);
     persistFace();
     return;
   }
@@ -4380,6 +4632,31 @@ function setBand(band) {
   }, 360);
 }
 
+/* Volume effetti UI (tasti, ratchet volume/tuning, power, Casio) — indipendente dal volume musica */
+const UI_FX_VOL_KEY = 'mytuner-ui-fx-vol-v1';
+let uiFxVol = 0.5; /* prima apertura: 50%; poi resta il valore salvato */
+try {
+  const stored = localStorage.getItem(UI_FX_VOL_KEY);
+  if (stored != null && stored !== '') {
+    const raw = Number(stored);
+    if (Number.isFinite(raw)) uiFxVol = clamp(raw, 0, 1);
+  }
+} catch (_) { /* ignore */ }
+
+function uiFxLevel() {
+  return clamp(uiFxVol, 0, 1);
+}
+
+function setUiFxVol(v, opts = {}) {
+  uiFxVol = clamp(Number(v) || 0, 0, 1);
+  try { localStorage.setItem(UI_FX_VOL_KEY, String(uiFxVol)); } catch (_) { /* ignore */ }
+  paintUiFxPane();
+  if (opts.preview) {
+    try { playKeyClick(); } catch (_) { /* ignore */ }
+  }
+  if (!opts.quiet) scheduleRemoteState();
+}
+
 function playKeyClick() {
   try {
     engine.start();
@@ -4400,7 +4677,8 @@ function playKeyClick() {
     filter.frequency.value = 1850;
     filter.Q.value = 1.1;
     const gain = ac.createGain();
-    gain.gain.setValueAtTime(0.05, t0);
+    const peak = 0.05 * uiFxLevel();
+    gain.gain.setValueAtTime(Math.max(0.0001, peak), t0);
     gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.038);
     src.connect(filter);
     filter.connect(gain);
@@ -4442,9 +4720,10 @@ function playPowerOnHiss() {
     bp.frequency.value = 2400;
     bp.Q.value = 0.55;
     const gain = ac.createGain();
+    const fx = uiFxLevel();
     gain.gain.setValueAtTime(0.0001, t0);
-    gain.gain.exponentialRampToValueAtTime(0.28, t0 + 0.035);
-    gain.gain.exponentialRampToValueAtTime(0.12, t0 + 0.18);
+    gain.gain.exponentialRampToValueAtTime(Math.max(0.0001, 0.28 * fx), t0 + 0.035);
+    gain.gain.exponentialRampToValueAtTime(Math.max(0.0001, 0.12 * fx), t0 + 0.18);
     gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
     src.connect(hp);
     hp.connect(bp);
@@ -4479,7 +4758,8 @@ function playPowerOffPop() {
     lp.type = 'lowpass';
     lp.frequency.value = 3200;
     const gain = ac.createGain();
-    gain.gain.setValueAtTime(0.32, t0);
+    const peak = Math.max(0.0001, 0.32 * uiFxLevel());
+    gain.gain.setValueAtTime(peak, t0);
     gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
     src.connect(lp);
     lp.connect(gain);
@@ -4511,8 +4791,9 @@ function playExitBeep() {
       osc.type = 'sine';
       osc.frequency.value = tone.f;
       const a = t0 + tone.at;
+      const peak = Math.max(0.0001, 0.085 * uiFxLevel());
       gain.gain.setValueAtTime(0.0001, a);
-      gain.gain.exponentialRampToValueAtTime(0.085, a + 0.012);
+      gain.gain.exponentialRampToValueAtTime(peak, a + 0.012);
       gain.gain.exponentialRampToValueAtTime(0.0001, a + tone.dur);
       osc.connect(gain);
       gain.connect(ac.destination);
@@ -4601,7 +4882,8 @@ function playRatchetClick() {
     hp.type = 'highpass';
     hp.frequency.value = 900;
     const gain = ac.createGain();
-    gain.gain.setValueAtTime(0.032, t0);
+    const peak = Math.max(0.0001, 0.032 * uiFxLevel());
+    gain.gain.setValueAtTime(peak, t0);
     gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.014);
     src.connect(bp);
     bp.connect(hp);
@@ -4742,11 +5024,23 @@ function maybeBassGlassFlick(now, frameMax) {
   glassBassFlickCoolUntil = now + 7000 + Math.random() * 9000; /* 7–16 s */
 }
 
+let powerAnimClearTimer = 0;
+function armPowerVisualAnim() {
+  if (!radio) return;
+  radio.classList.add('is-power-anim');
+  window.clearTimeout(powerAnimClearTimer);
+  powerAnimClearTimer = window.setTimeout(() => {
+    radio?.classList.remove('is-power-anim');
+  }, 800);
+}
+
 function setPower(on, opts = {}) {
   const fromAlarm = Boolean(opts.fromAlarm);
   const quiet = Boolean(opts.quiet);
   state.power = on;
   state.stopped = Boolean(on && quiet);
+  /* Animazione dial/lampade SOLO qui: cambio skin non deve “riaccendere”. */
+  if (!quiet) armPowerVisualAnim();
   radio.classList.toggle('is-on', on);
   radio.classList.toggle('is-stereo', Boolean(state.stereo));
   radio.classList.toggle('is-stopped', state.stopped);
@@ -4758,7 +5052,10 @@ function setPower(on, opts = {}) {
     idleStandbyActive = false;
     idleStandbyWasPlaying = false;
     idleStandbyVideoHandoff = false;
+    idleStandbyAudioUrl = '';
+    idleStandbyHandoffToken += 1;
     stopIdleStandbyAudioKeepAlive();
+    try { unbindTvStandbyVideoPause(); } catch (e) { /* ignore */ }
     radio?.classList.remove('is-idle-standby');
     clearV50Glitch();
     if (!quiet) playPowerOffPop();
@@ -5250,12 +5547,30 @@ function applyClockTint() {
   if (radioClockSlot) radioClockSlot.dataset.clockTint = clockTintId;
 }
 
+let casioBeepEl = null;
+function playCasioBeep() {
+  try {
+    /* Bip Casio: stesso livello FX degli altri click (non a volume pieno) */
+    if (!casioBeepEl) {
+      casioBeepEl = new Audio(`/audio/casio-beep.mp3?v=${APP_VERSION}`);
+      casioBeepEl.preload = 'auto';
+    }
+    casioBeepEl.pause();
+    casioBeepEl.currentTime = 0;
+    /* Allineato al livello degli altri FX (click ~0.05): MP3 netto a ~0.10 base */
+    casioBeepEl.volume = clamp(0.10 * uiFxLevel(), 0, 1);
+    const p = casioBeepEl.play();
+    if (p && typeof p.catch === 'function') p.catch(() => {});
+  } catch (_) { /* ignore */ }
+}
+
 function cycleClockTint() {
   const i = CLOCK_TINTS.findIndex((t) => t.id === clockTintId);
   const next = CLOCK_TINTS[(i + 1 + CLOCK_TINTS.length) % CLOCK_TINTS.length] || CLOCK_TINTS[0];
   clockTintId = next.id;
   persistClockTintId();
   applyClockTint();
+  playCasioBeep();
   flash(next.name, true);
   scheduleRemoteState();
 }
@@ -5965,23 +6280,27 @@ function v50NeedleHeightPct(angDeg) {
   return (t / V50_SM.h) * 100;
 }
 
+function applySMeterNeedles(level) {
+  const lv = clamp(level, 0, 1);
+  if (sNeedle) {
+    const ang = -48 + lv * 96;
+    sNeedle.style.transform = `translateX(-50%) rotate(${ang.toFixed(2)}deg)`;
+  }
+  /* Sempre aggiornato anche fuori dalla V50: al rientro non riparte da zero. */
+  if (v50SignalNeedle) {
+    const ang = -V50_SM.rest + lv * V50_SM.rest * 2;
+    v50SignalNeedle.style.transform = `translateX(-50%) rotate(${ang.toFixed(2)}deg)`;
+    v50SignalNeedle.style.height = `${v50NeedleHeightPct(ang).toFixed(2)}%`;
+  }
+}
+
 function paintSMeter(frameMax) {
   const target = signalMeterTarget(frameMax);
   sMeterSmooth += (target - sMeterSmooth) * (target > sMeterSmooth ? 0.22 : 0.12);
   const wobble = state.power && !state.stopped && sMeterSmooth > 0.2
     ? Math.sin(performance.now() / 180) * 0.012 * sMeterSmooth
     : 0;
-  const isV50 = radioSkinId === 'vintage50';
-  const level = clamp(sMeterSmooth + wobble, 0, 1);
-  const ang = isV50
-    ? -V50_SM.rest + level * V50_SM.rest * 2
-    : -48 + level * 96;
-  const rot = `translateX(-50%) rotate(${ang.toFixed(2)}deg)`;
-  if (sNeedle) sNeedle.style.transform = rot;
-  if (v50SignalNeedle && isV50) {
-    v50SignalNeedle.style.transform = rot;
-    v50SignalNeedle.style.height = `${v50NeedleHeightPct(ang).toFixed(2)}%`;
-  }
+  applySMeterNeedles(sMeterSmooth + wobble);
 }
 
 /* Vintage 50: calo di tensione soft su CH± / LED cassa (ogni tanto) */
@@ -6272,18 +6591,27 @@ function placeVolumeNumbers() {
   }
 }
 
-function placeTuneBridge() {
-  if (!tuneBridge || !controlsEl || !lblTune || !lblBand || !btnBand) return;
-  const portrait = window.matchMedia('(orientation: portrait)').matches;
-  if (portrait) {
-    tuneBridge.style.display = 'none';
+/** Linea TUNING→FM: su live o su un chassis ghost (già composta, niente apparizione ritardata). */
+function placeTuneBridge(scopeEl = null) {
+  const root = scopeEl || null;
+  const radioRoot = root?.closest?.('.radio') || radio;
+  const bridge = root ? root.querySelector('.tune-bridge') : tuneBridge;
+  const controls = root ? root.querySelector('.controls') : controlsEl;
+  const lblT = root ? root.querySelector('#lblTune') : lblTune;
+  const lblB = root ? root.querySelector('#lblBand') : lblBand;
+  const bandBtn = root ? root.querySelector('#btnBand') : btnBand;
+  if (!bridge || !controls || !lblT || !lblB || !bandBtn) return;
+  const portrait = window.matchMedia('(orientation: portrait)').matches
+    && !radioRoot?.classList.contains('is-classic-niche-uiscale');
+  if (portrait || radioRoot?.classList.contains('skin-vintage50') || radioRoot?.classList.contains('skin-mini50')) {
+    bridge.style.display = 'none';
     return;
   }
 
-  const box = controlsEl.getBoundingClientRect();
-  const tune = lblTune.getBoundingClientRect();
-  const fm = lblBand.getBoundingClientRect();
-  const well = btnBand.closest('.key-well') || btnBand;
+  const box = controls.getBoundingClientRect();
+  const tune = lblT.getBoundingClientRect();
+  const fm = lblB.getBoundingClientRect();
+  const well = bandBtn.closest('.key-well') || bandBtn;
   const wellBox = well.getBoundingClientRect();
 
   const startX = tune.right - box.left + 5;
@@ -6297,15 +6625,15 @@ function placeTuneBridge() {
 
   const width = endX - startX;
   if (width < 12) {
-    tuneBridge.style.display = 'none';
+    bridge.style.display = 'none';
     return;
   }
 
-  tuneBridge.style.display = 'block';
-  tuneBridge.style.left = `${startX}px`;
-  tuneBridge.style.top = `${y}px`;
-  tuneBridge.style.width = `${width}px`;
-  tuneBridge.style.right = 'auto';
+  bridge.style.display = 'block';
+  bridge.style.left = `${startX}px`;
+  bridge.style.top = `${y}px`;
+  bridge.style.width = `${width}px`;
+  bridge.style.right = 'auto';
 }
 
 function placeTuneScale() {
@@ -6489,14 +6817,14 @@ document.addEventListener('pointerdown', (event) => {
   if (castUi.casting) {
     muteTabletAudio(true);
     if (turningOff || stopping) return;
-    if (event.target.closest('#btnCast, #btnPower, #btnStop, #btnChUp, #btnChDown, #volKnob, #tuneKnob, #btnSpecSettings, #btnViewMode, #btnFaceEdit, .v50-edit-bar, #v50Paint, .band-body, .monitor-settings, .monitor-cast')) return;
+    if (event.target.closest('#btnCast, #btnPower, #btnStop, #btnChUp, #btnChDown, #volKnob, #tuneKnob, #mini50BtnFm, #mini50BtnAm, #mini50ToneKnob, #mini50ToneSlider, #btnSpecSettings, #btnViewMode, #btnFaceEdit, .v50-edit-bar, #v50Paint, .band-body, .monitor-settings, .monitor-cast')) return;
     return;
   }
   engine.start();
   engine.setVolume(state.volume / 10);
   engine.setTone(state.bass, state.treble);
   if (turningOff || stopping) return;
-  if (event.target.closest('#tuneKnob, .band-body, #btnBand, #btnAuto, #btnPreset, #btnMono, #btnCast, #btnChUp, #btnChDown')) return;
+  if (event.target.closest('#tuneKnob, .band-body, #btnBand, #btnAuto, #btnPreset, #btnMono, #btnCast, #btnChUp, #btnChDown, #mini50BtnFm, #mini50BtnAm, #mini50ToneKnob, #mini50ToneSlider')) return;
   ensurePlaying();
 }, true);
 
@@ -6936,6 +7264,7 @@ function setPanelZoom(mode) {
         panelZoomMode = '';
         panelZoomMotion = null;
         panelZoomBusy = false;
+        suspendClassicLive3dForZoom(false);
         if (wasDial) {
           killDialFlickNow(1400);
           if (state.power && !isIOS) scheduleGlassAmbientFlick(2200 + Math.random() * 1800);
@@ -6949,6 +7278,7 @@ function setPanelZoom(mode) {
     panelZoomMode = '';
     panelZoomMotion = null;
     panelZoomBusy = false;
+    suspendClassicLive3dForZoom(false);
     if (wasDial) killDialFlickNow(1400);
     scheduleRemoteState();
     return;
@@ -6957,6 +7287,7 @@ function setPanelZoom(mode) {
   hideTvZoomDock();
   if (panelZoomMode === 'dial' || next === 'dial') killDialFlickNow(800);
   restoreAllZoomPanels();
+  suspendClassicLive3dForZoom(true);
   panelZoomMode = next;
 
   const el = zoomTargetEl(next);
@@ -7172,9 +7503,13 @@ function endZoomGesture(event) {
   }
 }
 
+let specEqSuppressClick = false;
+let specEqOpen = false;
+let specEqDragging = false;
+
 document.addEventListener('pointerdown', (event) => {
   if (!panelZoomMode || panelZoomBusy || event.button) return;
-  if (event.target.closest('.tv-zoom-dock')) return;
+  if (event.target.closest('.tv-zoom-dock, .spec-eq-curtain')) return;
   const el = zoomTargetEl(panelZoomMode);
   if (!el || !el.contains(event.target)) return;
   const now = performance.now();
@@ -7215,7 +7550,7 @@ document.addEventListener('pointercancel', endZoomGesture, true);
 
 document.addEventListener('click', (event) => {
   if (panelZoomBusy) return;
-  if (panelZoomSuppressClick) {
+  if (panelZoomSuppressClick || specEqSuppressClick) {
     event.preventDefault();
     event.stopPropagation();
     return;
@@ -7226,7 +7561,7 @@ document.addEventListener('click', (event) => {
     if (el?.contains(event.target)) return;
   }
 
-  if (event.target.closest('#tuneKnob, #volKnob, #btnViewMode, #btnFaceEdit, #btnSpecSettings, #btnPower, #btnStop, #btnCast, #btnBand, #btnAuto, #btnPreset, #btnMono, #btnChUp, #btnChDown, .v50-edit-bar, #v50Paint, .key, .lamp, .controls, .monitor-settings, .monitor-cast')) {
+  if (event.target.closest('#tuneKnob, #volKnob, #mini50BtnFm, #mini50BtnAm, #mini50ToneKnob, #mini50ToneSlider, #btnViewMode, #btnFaceEdit, #btnSpecSettings, #btnPower, #btnStop, #btnCast, #btnBand, #btnAuto, #btnPreset, #btnMono, #btnChUp, #btnChDown, .v50-edit-bar, #v50Paint, .key, .lamp, .controls, .monitor-settings, .monitor-cast, .spec-eq-curtain')) {
     return;
   }
   if (!event.target.closest('#radio')) return;
@@ -7234,12 +7569,29 @@ document.addEventListener('click', (event) => {
     setPanelZoom('dial');
     return;
   }
-  if (event.target.closest('.crt, .video-well') && glass?.classList.contains('is-video')) {
-    setPanelZoom('tv');
-    return;
-  }
-  if (event.target.closest('.spec') && !glass?.classList.contains('is-video')) {
-    setPanelZoom('spec');
+  /* Zoom TV/spettro: #settingsSwipeZone copre la baia destra — hit-test geometrico sul tap */
+  if (!settingsSwipeLock && !isMonitorSettingsOpen()) {
+    const onSwipe = Boolean(event.target.closest('#settingsSwipeZone'));
+    const pointIn = (el) => {
+      const r = el?.getBoundingClientRect?.();
+      return Boolean(
+        r && r.width > 10 &&
+        event.clientX >= r.left && event.clientX <= r.right &&
+        event.clientY >= r.top && event.clientY <= r.bottom
+      );
+    };
+    if (glass?.classList.contains('is-video') && supportsVideoSkin()) {
+      const hitVideo = event.target.closest('.crt, .video-well, .video-panel');
+      if (hitVideo || (onSwipe && pointIn(crtFrame || videoWell || videoPanel))) {
+        setPanelZoom('tv');
+        return;
+      }
+    } else if (!glass?.classList.contains('is-video')) {
+      const hitSpec = event.target.closest('.spec');
+      if (hitSpec || (onSwipe && pointIn(specPanel))) {
+        setPanelZoom('spec');
+      }
+    }
   }
 });
 
@@ -7399,6 +7751,12 @@ document.getElementById('btnAnimationSettings')?.addEventListener('click', (even
   settingsTrail = false;
   openAnimationPane(true);
 });
+document.getElementById('btnUiFxSettings')?.addEventListener('click', (event) => {
+  event.stopPropagation();
+  playKeyClick();
+  settingsTrail = false;
+  openUiFxPane(true);
+});
 document.getElementById('monitorRadiosBody')?.addEventListener('click', (event) => {
   const btn = event.target.closest('.monitor-set-ico-btn');
   if (!btn || !btn.closest('#monitorRadiosBody')) return;
@@ -7513,10 +7871,23 @@ function bindChannelStep(btn, dir) {
   const HOLD_MS = 340;
   let pressId = null;
   let didHold = false;
+  let flashTimer = 0;
   const well = btn.closest('.key-well');
 
   const setPressed = (on) => {
     if (well) well.classList.toggle('is-pressed', !!on);
+  };
+
+  const triggerChFlash = () => {
+    if (!well) return;
+    well.classList.remove('is-ch-flash');
+    void well.offsetWidth;
+    well.classList.add('is-ch-flash');
+    window.clearTimeout(flashTimer);
+    flashTimer = window.setTimeout(() => {
+      well.classList.remove('is-ch-flash');
+      flashTimer = 0;
+    }, 420);
   };
 
   const endPress = (event) => {
@@ -7541,6 +7912,7 @@ function bindChannelStep(btn, dir) {
     event.preventDefault();
     engine.start();
     playKeyClick();
+    triggerChFlash();
     didHold = false;
     pressId = event.pointerId;
     setPressed(true);
@@ -7562,6 +7934,147 @@ function bindChannelStep(btn, dir) {
 }
 bindChannelStep(document.getElementById('btnChUp'), 1);
 bindChannelStep(document.getElementById('btnChDown'), -1);
+
+/* Mini Radio 50: due pulsanti fisici separati FM e AM (resta schiacciato quello attivo) */
+if (mini50BtnFm) {
+  mini50BtnFm.addEventListener('click', (event) => {
+    event.preventDefault();
+    playKeyClick();
+    if (state.band !== 'fm') setBand('fm');
+    else paintModes();
+  });
+}
+if (mini50BtnAm) {
+  mini50BtnAm.addEventListener('click', (event) => {
+    event.preventDefault();
+    playKeyClick();
+    if (state.band !== 'am') setBand('am');
+    else paintModes();
+  });
+}
+
+/* Mini Radio 50: regolatore TONE sincronizzato (manopola circolare + slitta verticale a sinistra)
+ * Puramente grafico/meccanico + stato salvato (zero modifiche al grafo Web Audio). */
+const MINI50_TONE_KEY = 'mytuner.mini50.tone.v1';
+let mini50Tone = (() => {
+  try {
+    const raw = localStorage.getItem(MINI50_TONE_KEY);
+    if (raw !== null && raw !== '') {
+      const v = Number(raw);
+      if (Number.isFinite(v)) return clamp(v, 0, 1);
+    }
+  } catch (e) { /* ignore */ }
+  return 0.65;
+})();
+
+function paintMini50Tone() {
+  const pct = Math.round(mini50Tone * 100);
+  /* Sprite HD mini50-tone-spin.png: tacca centrata esattamente a 0° (ore 12, corsa -135°..+135°) */
+  const deg = -135 + mini50Tone * 270;
+  if (mini50ToneSpin) mini50ToneSpin.style.transform = `rotate(${deg.toFixed(2)}deg)`;
+  if (mini50ToneThumb) mini50ToneThumb.style.bottom = `${(mini50Tone * 100).toFixed(2)}%`;
+  if (mini50ToneKnob) mini50ToneKnob.setAttribute('aria-valuenow', String(pct));
+  if (mini50ToneSlider) mini50ToneSlider.setAttribute('aria-valuenow', String(pct));
+}
+
+function setMini50Tone(val) {
+  const next = clamp(Number(val), 0, 1);
+  if (!Number.isFinite(next)) return;
+  mini50Tone = next;
+  paintMini50Tone();
+  try { localStorage.setItem(MINI50_TONE_KEY, next.toFixed(3)); } catch (e) { /* ignore */ }
+}
+
+if (mini50ToneKnob) {
+  let toneDrag = null;
+  mini50ToneKnob.addEventListener('pointerdown', (event) => {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const r = mini50ToneKnob.getBoundingClientRect();
+    toneDrag = {
+      id: event.pointerId,
+      cx: r.left + r.width * 0.5,
+      cy: r.top + r.height * 0.5,
+      startY: event.clientY,
+      startX: event.clientX,
+      startVal: mini50Tone,
+      prevAng: Math.atan2(event.clientY - (r.top + r.height * 0.5), event.clientX - (r.left + r.width * 0.5))
+    };
+    try { mini50ToneKnob.setPointerCapture(event.pointerId); } catch (e) { /* ignore */ }
+  });
+  mini50ToneKnob.addEventListener('pointermove', (event) => {
+    if (!toneDrag || event.pointerId !== toneDrag.id) return;
+    event.preventDefault();
+    const dx = event.clientX - toneDrag.cx;
+    const dy = event.clientY - toneDrag.cy;
+    if (Math.hypot(dx, dy) > 14) {
+      const ang = Math.atan2(dy, dx);
+      let d = ang - toneDrag.prevAng;
+      if (d > Math.PI) d -= Math.PI * 2;
+      if (d < -Math.PI) d += Math.PI * 2;
+      toneDrag.prevAng = ang;
+      setMini50Tone(mini50Tone + d / ((270 * Math.PI) / 180));
+    } else {
+      const deltaY = (toneDrag.startY - event.clientY) / 110;
+      setMini50Tone(toneDrag.startVal + deltaY);
+    }
+  });
+  const endToneKnob = (event) => {
+    if (!toneDrag || (event.pointerId != null && event.pointerId !== toneDrag.id)) return;
+    toneDrag = null;
+  };
+  mini50ToneKnob.addEventListener('pointerup', endToneKnob);
+  mini50ToneKnob.addEventListener('pointercancel', endToneKnob);
+  mini50ToneKnob.addEventListener('lostpointercapture', endToneKnob);
+  mini50ToneKnob.addEventListener('wheel', (event) => {
+    event.preventDefault();
+    setMini50Tone(mini50Tone + (event.deltaY < 0 ? 0.05 : -0.05));
+  }, { passive: false });
+  mini50ToneKnob.addEventListener('keydown', (event) => {
+    if (event.key === 'ArrowUp' || event.key === 'ArrowRight') { event.preventDefault(); setMini50Tone(mini50Tone + 0.05); }
+    else if (event.key === 'ArrowDown' || event.key === 'ArrowLeft') { event.preventDefault(); setMini50Tone(mini50Tone - 0.05); }
+  });
+}
+
+if (mini50ToneSlider) {
+  let slId = null;
+  const applySliderY = (clientY) => {
+    const r = mini50ToneSlider.getBoundingClientRect();
+    if (r.height < 4) return;
+    const p = 1 - (clientY - r.top) / r.height;
+    setMini50Tone(p);
+  };
+  mini50ToneSlider.addEventListener('pointerdown', (event) => {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    slId = event.pointerId;
+    try { mini50ToneSlider.setPointerCapture(event.pointerId); } catch (e) { /* ignore */ }
+    applySliderY(event.clientY);
+  });
+  mini50ToneSlider.addEventListener('pointermove', (event) => {
+    if (slId == null || event.pointerId !== slId) return;
+    event.preventDefault();
+    applySliderY(event.clientY);
+  });
+  const endSlider = (event) => {
+    if (slId == null || (event.pointerId != null && event.pointerId !== slId)) return;
+    slId = null;
+  };
+  mini50ToneSlider.addEventListener('pointerup', endSlider);
+  mini50ToneSlider.addEventListener('pointercancel', endSlider);
+  mini50ToneSlider.addEventListener('lostpointercapture', endSlider);
+  mini50ToneSlider.addEventListener('wheel', (event) => {
+    event.preventDefault();
+    setMini50Tone(mini50Tone + (event.deltaY < 0 ? 0.05 : -0.05));
+  }, { passive: false });
+  mini50ToneSlider.addEventListener('keydown', (event) => {
+    if (event.key === 'ArrowUp' || event.key === 'ArrowRight') { event.preventDefault(); setMini50Tone(mini50Tone + 0.05); }
+    else if (event.key === 'ArrowDown' || event.key === 'ArrowLeft') { event.preventDefault(); setMini50Tone(mini50Tone - 0.05); }
+  });
+}
+paintMini50Tone();
 /* Switch faccia: tap sulla sede vuota o drag del pallino */
 function bindFaceSwitch(btn, { isRight, setRight }) {
   if (!btn) return;
@@ -7986,8 +8499,32 @@ let settingsFocus = 0;
 let volPersistTimer = 0;
 const ALARM_KEY = 'mytuner-alarm-v1';
 const ALARM_SOUNDS = [
-  { id: 'leggera', label: 'Leggera musicale', src: '/audio/alarm-leggera-musicale.mp3' }
+  {
+    id: 'leggera',
+    label: 'Leggera musicale',
+    src: '/audio/alarm-leggera-musicale.mp3',
+    icon: 'music'
+  },
+  {
+    id: 'casio',
+    label: 'Casio alarm',
+    src: '/audio/alarm-casio.mp3',
+    icon: 'casio'
+  }
 ];
+const ALARM_SOUND_ICON_SVG = {
+  /* Due note musicali */
+  music: `<svg viewBox="0 0 64 64" focusable="false" aria-hidden="true">
+    <path d="M22 16v26a6 6 0 1 1-3.5-5.5V20l18-4v22a6 6 0 1 1-3.5-5.5V14l-11 2z" fill="currentColor"/>
+    <path d="M40 12v22a5.5 5.5 0 1 1-3.2-5V15l12-3v18.5a5.5 5.5 0 1 1-3.2-5V10l-5.6 2z" fill="currentColor" opacity="0.92"/>
+  </svg>`,
+  /* Orologio */
+  casio: `<svg viewBox="0 0 64 64" focusable="false" aria-hidden="true">
+    <circle cx="32" cy="34" r="16" fill="none" stroke="currentColor" stroke-width="3.2"/>
+    <path d="M32 34V24M32 34l9 6" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/>
+    <path d="M22 16l4 4M42 16l-4 4" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+  </svg>`
+};
 
 function defaultAlarmSettings() {
   return {
@@ -8000,9 +8537,67 @@ function defaultAlarmSettings() {
 }
 
 function normalizeAlarmSoundId(id) {
-  if (id === 'casio') return 'leggera'; /* vecchio bip Casio → nuovo MP3 */
   if (ALARM_SOUNDS.some((s) => s.id === id)) return id;
   return 'leggera';
+}
+
+function paintAlarmSoundPicker() {
+  const wrap = document.getElementById('alarmSoundWrap');
+  if (!wrap) return;
+  let list = document.getElementById('alarmSoundPicker');
+  if (!list) {
+    list = document.createElement('div');
+    list.id = 'alarmSoundPicker';
+    list.className = 'alarm-sound-picker';
+    list.setAttribute('role', 'listbox');
+    list.setAttribute('aria-label', 'Suono sveglia');
+    wrap.querySelector('#alarmSoundSelect') || null;
+    const keep = document.getElementById('alarmSoundSelect');
+    wrap.innerHTML = '';
+    wrap.appendChild(list);
+    if (keep) wrap.appendChild(keep);
+  }
+  const cur = normalizeAlarmSoundId(alarmDraft?.soundId || alarmSettings?.soundId);
+  list.innerHTML = '';
+  ALARM_SOUNDS.forEach((pack) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'alarm-sound-row';
+    btn.dataset.sound = pack.id;
+    btn.setAttribute('role', 'option');
+    btn.setAttribute('aria-selected', String(pack.id === cur));
+    btn.classList.toggle('is-selected', pack.id === cur);
+    btn.innerHTML = `
+      <span class="alarm-sound-ico" aria-hidden="true">${ALARM_SOUND_ICON_SVG[pack.icon] || ALARM_SOUND_ICON_SVG.music}</span>
+      <span class="alarm-sound-lab">${pack.label}</span>`;
+    btn.addEventListener('click', () => {
+      alarmDraft.soundId = pack.id;
+      const hidden = document.getElementById('alarmSoundSelect');
+      if (hidden) hidden.value = pack.id;
+      paintAlarmSoundPicker();
+      commitAlarmDraft({ quiet: true });
+      try {
+        const a = new Audio(`${pack.src}?v=${APP_VERSION}`);
+        a.volume = pack.id === 'casio' ? 0.75 : 0.7;
+        a.play()?.catch?.(() => {});
+        window.setTimeout(() => { try { a.pause(); } catch (_) {} }, pack.id === 'casio' ? 2200 : 1800);
+      } catch (_) { /* ignore */ }
+    });
+    list.appendChild(btn);
+  });
+  let hidden = document.getElementById('alarmSoundSelect');
+  if (!hidden) {
+    hidden = document.createElement('select');
+    hidden.id = 'alarmSoundSelect';
+    hidden.className = 'is-hidden-alarm-sound';
+    hidden.setAttribute('aria-hidden', 'true');
+    hidden.tabIndex = -1;
+    wrap.appendChild(hidden);
+  }
+  hidden.innerHTML = ALARM_SOUNDS.map((s) =>
+    `<option value="${s.id}">${s.label}</option>`
+  ).join('');
+  hidden.value = cur;
 }
 
 function readAlarmSettings() {
@@ -8106,7 +8701,9 @@ function settingsPayloadForRemote() {
     clockId: clockThemeId,
     clockThemes: CLOCK_THEMES.map((t) => ({ id: t.id, name: t.name, preview: t.preview || t.id })),
     bgId: bgThemeId,
-    bgThemes: BG_THEMES.map((t) => ({ id: t.id, name: t.name, thumb: t.thumb || '' }))
+    bgThemes: BG_THEMES
+      .filter((t) => bgThemeAllowedForCurrentSkin(t.id))
+      .map((t) => ({ id: t.id, name: t.name, thumb: t.thumb || '' }))
   };
 }
 
@@ -8178,6 +8775,12 @@ function remotePickStation(value) {
   }
   if (!key) return;
   if (mode === 'tv') {
+    if (!supportsVideoSkin()) {
+      if (isTvMode()) toggleViewMode({ silent: true, restoreSettings: false });
+      const stRadio = findStationByKey(key);
+      if (stRadio) tuneToStation(stRadio);
+      return;
+    }
     if (!isTvMode()) toggleViewMode();
     const st = findTvStationByKey(key);
     if (!st) {
@@ -8223,6 +8826,7 @@ const SETTINGS_PAGES = {
   radios: 'monitorRadiosBody',
   editDisplay: 'monitorEditDisplayPane',
   animation: 'monitorAnimationPane',
+  sounds: 'monitorUiFxPane',
   user: 'monitorNameEditor',
   alarm: 'monitorAlarmEditor',
   stations: 'monitorStationsPane',
@@ -8348,7 +8952,45 @@ const BG_THEMES = [
     id: 'scaffale-legno-noce',
     name: 'Scaffale in legno noce',
     thumb: '/img/bg/scaffale-legno-noce.jpg',
-    image: '/img/bg/scaffale-legno-noce.jpg'
+    image: '/img/bg/scaffale-legno-noce.jpg',
+    /* Baia centrale vuota: radio poggiata sul piano di legno */
+    imgW: 1024,
+    imgH: 636,
+    niche: { x: 0.06, y: 0.10, w: 0.88, h: 0.51 },
+    nichePad: 0.028,
+    nicheShrink: 0.90,
+    nicheAlign: 'bottom',
+    nicheBottomGap: 0,
+    /* Misure PROPRIE di questo tema — non condividere con panoramico */
+    nicheClassic: {
+      niche: { x: 0.06, y: 0.10, w: 0.88, h: 0.51 },
+      nichePad: 0.028,
+      nicheShrink: 0.90,
+      nicheAlign: 'bottom',
+      nicheBottomGap: 0.016,
+      uiScale: true,
+      fitViewport: true,
+      maxViewFracH: 0.52
+    },
+    nicheVintage50: {
+      niche: { x: 0.06, y: 0.10, w: 0.88, h: 0.51 },
+      nichePad: 0.028,
+      nicheShrink: 0.90,
+      nicheAlign: 'bottom',
+      nicheBottomGap: 0.016,
+      fitViewport: true,
+      maxViewFracH: 0.54
+    },
+    /* Mini 50: proporzionata alle altre radio dentro lo scaffale in legno noce */
+    nicheMini50: {
+      niche: { x: 0.08, y: 0.10, w: 0.84, h: 0.52 },
+      nichePad: 0.018,
+      nicheShrink: 0.92,
+      nicheAlign: 'bottom',
+      nicheBottomGap: -0.014,
+      fitViewport: true,
+      maxViewFracH: 0.56
+    }
   },
   {
     id: 'scaffale-panoramico',
@@ -8358,11 +9000,41 @@ const BG_THEMES = [
     /* Rettangolo interno dello scomparto vuoto (frazioni sull’immagine 1024×636) */
     imgW: 1024,
     imgH: 636,
-    niche: { x: 0.255, y: 0.175, w: 0.49, h: 0.56 },
-    nichePad: 0.035,
-    nicheShrink: 0.94,
+    niche: { x: 0.245, y: 0.165, w: 0.51, h: 0.575 },
+    nichePad: 0.015,
+    nicheShrink: 1.09,
     nicheAlign: 'bottom',
-    nicheBottomGap: 0.018
+    nicheBottomGap: 0.020,
+    /* Classic: struttura orizzontale bloccata + leggermente ingrandita SOLO su questo tema. */
+    nicheClassic: {
+      niche: { x: 0.245, y: 0.165, w: 0.51, h: 0.575 },
+      nichePad: 0.016,
+      nicheShrink: 1.09,
+      nicheAlign: 'bottom',
+      nicheBottomGap: 0.020,
+      uiScale: true,
+      fitViewport: true,
+      maxViewFracH: 0.54
+    },
+    nicheVintage50: {
+      niche: { x: 0.245, y: 0.165, w: 0.51, h: 0.575 },
+      nichePad: 0.015,
+      nicheShrink: 1.09,
+      nicheAlign: 'bottom',
+      nicheBottomGap: 0.020,
+      fitViewport: true,
+      maxViewFracH: 0.62
+    },
+    /* Mini 50: leggermente più grande anche lei, sempre poggiata sul legno */
+    nicheMini50: {
+      niche: { x: 0.262, y: 0.180, w: 0.476, h: 0.570 },
+      nichePad: 0.010,
+      nicheShrink: 0.98,
+      nicheAlign: 'bottom',
+      nicheBottomGap: -0.018,
+      fitViewport: true,
+      maxViewFracH: 0.64
+    }
   },
   {
     id: 'laccata-grigia',
@@ -8381,49 +9053,867 @@ const BG_THEMES = [
     id: 'soggiorno-chiaro',
     name: 'Soggiorno chiaro',
     thumb: '/img/bg/soggiorno-chiaro.jpg',
-    image: '/img/bg/soggiorno-chiaro.jpg'
+    image: '/img/bg/soggiorno-chiaro.jpg',
+    imgW: 1024,
+    imgH: 636,
+    /* Mini 50: più grande sul piano legno (~0.90), solo questo tema. */
+    nicheMini50: {
+      niche: { x: 0.06, y: 0.16, w: 0.88, h: 0.74 },
+      nichePad: 0.006,
+      nicheShrink: 1.08,
+      nicheAlign: 'bottom',
+      /* gap negativo = piedi a filo piano */
+      nicheBottomGap: -0.028,
+      fitViewport: true,
+      maxViewFracH: 0.72
+    }
   },
   {
     id: 'soggiorno-radio',
     name: 'Soggiorno radio',
-    thumb: '/img/bg/soggiorno-radio-lontano.jpg',
-    image: '/img/bg/soggiorno-radio-vicino.jpg',
+    /* Niente più JPG “vicino/lontano” con radio baked-in: solo stanza + world 3D. */
+    thumb: '/img/bg/soggiorno-vuoto.jpg',
+    image: '/img/bg/soggiorno-vuoto.jpg',
     approach: true,
     approach3d: true,
     approachModel: '/img/bg/soggiorno-radio-3d/vintage60-hq.glb',
     approachModelFull: '/img/bg/soggiorno-radio-3d/vintage60-hq.glb',
+    approachModelClassic: '/img/bg/soggiorno-radio-3d/classic7080-hq.glb',
+    approachModelMini50: '/img/bg/soggiorno-radio-3d/mini50-hq.glb',
     approachWorld: '/img/bg/soggiorno-radio-3d/salotto.glb',
     approachRoomEmpty: '/img/bg/soggiorno-vuoto.jpg',
     approachRoomWall: '/img/bg/soggiorno-stanza-parete.jpg',
     approachFar: '/img/bg/soggiorno-vuoto.jpg',
-    approachNear: '/img/bg/soggiorno-radio-vicino.jpg',
-    preferSkin: 'vintage50'
+    approachNear: '/img/bg/soggiorno-vuoto.jpg'
   },
   {
     id: 'banco-falegname',
     name: 'Banco falegname',
     thumb: '/img/bg/banco-falegname-lontano.jpg',
-    image: '/img/bg/banco-falegname.jpg',
+    /* Solo vuoto/hq (stesso AR). Niente banco-falegname.jpg (2616×1200, ritaglio sbagliato). */
+    image: '/img/bg/banco-falegname-vuoto.jpg',
     approach: true,
     approach3d: true,
     approachPreset: 'falegname',
     approachModel: '/img/bg/soggiorno-radio-3d/vintage60-hq.glb',
     approachModelFull: '/img/bg/soggiorno-radio-3d/vintage60-hq.glb',
+    approachModelClassic: '/img/bg/soggiorno-radio-3d/classic7080-hq.glb',
+    approachModelMini50: '/img/bg/soggiorno-radio-3d/mini50-hq.glb',
     approachRoomEmpty: '/img/bg/banco-falegname-vuoto.jpg',
     approachRoomWall: '/img/bg/banco-falegname-parete.jpg',
     approachPhotoAspect: 3072 / 1290,
     approachFar: '/img/bg/banco-falegname-vuoto.jpg',
-    approachNear: '/img/bg/banco-falegname.jpg',
-    preferSkin: 'vintage50'
+    approachNear: '/img/bg/banco-falegname-vuoto.jpg'
+  },
+  {
+    id: 'sfondo-real',
+    name: 'Sfondo Real',
+    thumb: '',
+    thumbClass: 'is-real-cam',
+    realCam: true
   }
 ];
 let bgThemeId = '';
 let bgThemeFocus = 0;
+
+/* Sfondi non adatti per radio: nascosti da impostazioni + saltati in swipe/selezione. */
+const SKIP_BG_THEME_IDS_BY_SKIN = {
+  mini50: new Set([
+    'schermo-intero',
+    'laccata-grigia',
+    'acciaio-incassato'
+  ]),
+  vintage50: new Set([
+    'schermo-intero',
+    'laccata-grigia'
+  ])
+};
+
+function bgThemeAllowedForCurrentSkin(themeId, skinId = radioSkinId) {
+  const skip = SKIP_BG_THEME_IDS_BY_SKIN[skinId || ''];
+  if (skip && skip.has(String(themeId || ''))) return false;
+  return true;
+}
+
+function firstAllowedBgThemeId(skinId = radioSkinId) {
+  const hit = BG_THEMES.find((t) => bgThemeAllowedForCurrentSkin(t.id, skinId));
+  return hit ? hit.id : '';
+}
+
+function resolveBgThemeIdForSkin(id, skinId = radioSkinId) {
+  const next = BG_THEMES.some((t) => t.id === id) ? id : '';
+  if (bgThemeAllowedForCurrentSkin(next, skinId)) return next;
+  return firstAllowedBgThemeId(skinId);
+}
+
+/** Se lo sfondo corrente non è compatibile con la radio, passa al primo adatto. */
+function ensureBgThemeCompatibleWithSkin(opts = {}) {
+  if (bgThemeAllowedForCurrentSkin(bgThemeId)) {
+    try { paintBgThemeList(); } catch (e) { /* ignore */ }
+    return false;
+  }
+  const fallback = firstAllowedBgThemeId();
+  if (fallback === bgThemeId) return false;
+  selectBgTheme(fallback, { skipApproach: true, silent: true, ...opts });
+  return true;
+}
 let fitLayoutTimer = 0;
 let sceneApproachTimer = 0;
 let sceneApproachMidTimer = 0;
 let sceneApproachEl = null;
 let sceneApproach3dHandle = null;
+let sceneWorldBgHandle = null;
+/** Tema a cui appartiene il canvas world parcheggiato (evita di riusarlo su un altro sfondo). */
+let sceneWorldBgThemeId = '';
+let approachInFlight = false;
+
+function stopWorld3dBg(opts = {}) {
+  try { sceneWorldBgHandle?.stop?.(); } catch (e) { /* ignore */ }
+  sceneWorldBgHandle = null;
+  sceneWorldBgThemeId = '';
+  radio?.classList.remove('has-world-3d-bg');
+  if (!opts.keepLiveFace) clearClassicLive3dFace();
+}
+
+function parkWorld3dBgHandle(handle, themeId) {
+  sceneWorldBgHandle = handle || null;
+  sceneWorldBgThemeId = handle ? String(themeId || bgThemeId || '') : '';
+}
+
+/** Gameplay soggiorno: il modello radio 3D resta SEMPRE nascosto (si usa la DOM). */
+function setParkedWorldModelVisible(visible) {
+  if (!themeUsesParked3dBg(BG_THEMES.find((t) => t.id === bgThemeId))) return;
+  if (!world3dBgAlive()) return;
+  try { sceneWorldBgHandle?.setModelVisible?.(Boolean(visible)); } catch (e) { /* ignore */ }
+}
+
+/**
+ * Durante lo switch radio sul soggiorno: solo modello radio 3D spento.
+ * Il canvas del salone resta dove sta (niente freeze JPG ↔ 3D = niente salto di luminosità).
+ */
+function suspendParkedWorldForSkinSlide() {
+  setParkedWorldModelVisible(false);
+}
+
+function resumeParkedWorldAfterSkinSlide() {
+  setParkedWorldModelVisible(false);
+}
+
+/* ——— Facciata gameplay live proiettata 3D sul cabinet (Classic 70/80 e Vintage 50) ——— */
+let classicLive3dActive = false;
+let classicLive3dRef = null;
+let classicLive3dLastQuad = null;
+let classicLive3dSuspendedForZoom = false;
+
+function skinSupportsLive3dFace(theme) {
+  if (!CLASSIC_LIVE_FACE_3D || !theme) return false;
+  if (radioSkinId === '' && theme.approachModelClassic) return true;
+  if (radioSkinId === 'vintage50' && theme.approachModel) return true;
+  if (radioSkinId === 'mini50' && theme.approachModelMini50) return true;
+  return false;
+}
+
+function computeQuadMatrix3d(w, h, tl, tr, bl, br) {
+  if (!(w > 10 && h > 10)) return null;
+  const dx1 = tr.x - br.x;
+  const dx2 = bl.x - br.x;
+  const dx3 = tl.x - tr.x + br.x - bl.x;
+  const dy1 = tr.y - br.y;
+  const dy2 = bl.y - br.y;
+  const dy3 = tl.y - tr.y + br.y - bl.y;
+  const det = dx1 * dy2 - dx2 * dy1;
+  if (!Number.isFinite(det) || Math.abs(det) < 1e-6) return null;
+  const g = (dx3 * dy2 - dx2 * dy3) / det;
+  const hVal = (dx1 * dy3 - dx3 * dy1) / det;
+  const a = tr.x - tl.x + g * tr.x;
+  const b = bl.x - tl.x + hVal * bl.x;
+  const c = tl.x;
+  const d = tr.y - tl.y + g * tr.y;
+  const e = bl.y - tl.y + hVal * bl.y;
+  const f = tl.y;
+  const aW = a / w, dW = d / w, gW = g / w;
+  const bH = b / h, eH = e / h, hH = hVal / h;
+  const vals = [aW, dW, 0, gW, bH, eH, 0, hH, 0, 0, 1, 0, c, f, 0, 1];
+  if (!vals.every(Number.isFinite)) return null;
+  return `matrix3d(${vals.join(',')})`;
+}
+
+function measureClassicLive3dRef() {
+  if (!chassis) return null;
+  if (!classicLive3dActive) {
+    const r = chassis.getBoundingClientRect();
+    if (r.width >= 260 && r.height >= 120) {
+      return { w: Math.round(r.width), h: Math.round(r.height) };
+    }
+  }
+  const vw = Math.max(320, window.innerWidth || 1024);
+  const vh = Math.max(240, window.innerHeight || 600);
+  if (radioSkinId === 'vintage50') {
+    const w = Math.round(Math.min(vw * 0.96, 1280, vh * 0.88 * 1.925));
+    const h = Math.round(Math.min(w * 508 / 978, vh * 0.92, 720));
+    return { w: Math.max(280, w), h: Math.max(145, h) };
+  }
+  if (radioSkinId === 'mini50') {
+    const w = Math.round(Math.min(vw * 0.90, 1140, vh * 0.85 * 1.38753));
+    const h = Math.round(w * 738 / 1024);
+    return { w: Math.max(240, w), h: Math.max(173, h) };
+  }
+  if (vw < vh) {
+    const w = Math.round(Math.min(vw * 0.94, 520));
+    const h = Math.round(Math.min(vh * 0.88, 760));
+    return { w: Math.max(280, w), h: Math.max(380, h) };
+  }
+  const w = Math.round(Math.min(vw * 0.94, vh * 0.78 * 2.05, 1280));
+  const h = Math.round(Math.min(vh * 0.78, w / 2.05, 680));
+  return { w: Math.max(320, w), h: Math.max(156, h) };
+}
+
+window.addEventListener('resize', () => {
+  if (classicLive3dActive) {
+    classicLive3dRef = null;
+  }
+});
+
+function applyClassicLive3dQuad(quad) {
+  if (!CLASSIC_LIVE_FACE_3D || !radio || !chassis || !quad) return;
+  if (radioSkinId !== '' && radioSkinId !== 'vintage50' && radioSkinId !== 'mini50') return;
+  classicLive3dLastQuad = quad;
+  if (classicLive3dSuspendedForZoom) return;
+  if (!classicLive3dRef) classicLive3dRef = measureClassicLive3dRef();
+  if (!classicLive3dRef) return;
+  const { w, h } = classicLive3dRef;
+  /* Calcola la matrix PRIMA di mettere is-live-3d-face (altrimenti un frame a left:0 top:0). */
+  const prevW = chassis.style.getPropertyValue('width');
+  const prevWPrio = chassis.style.getPropertyPriority('width');
+  const prevH = chassis.style.getPropertyValue('height');
+  const prevHPrio = chassis.style.getPropertyPriority('height');
+  chassis.style.transition = 'none';
+  chassis.style.setProperty('width', `${w}px`, 'important');
+  chassis.style.setProperty('height', `${h}px`, 'important');
+  const ow = chassis.offsetWidth || w;
+  const oh = chassis.offsetHeight || h;
+  const m = computeQuadMatrix3d(ow, oh, quad.tl, quad.tr, quad.bl, quad.br);
+  if (!m) {
+    if (prevW) chassis.style.setProperty('width', prevW, prevWPrio);
+    else chassis.style.removeProperty('width');
+    if (prevH) chassis.style.setProperty('height', prevH, prevHPrio);
+    else chassis.style.removeProperty('height');
+    return;
+  }
+  if (!classicLive3dActive) {
+    classicLive3dActive = true;
+    radio.classList.add('is-live-3d-face');
+  }
+  chassis.style.transform = m;
+  chassis.style.opacity = '1';
+  chassis.style.filter = 'none';
+}
+
+let classicFaceSettled = false;
+
+function chassisHasSettlePin() {
+  return Boolean(
+    classicFaceSettled
+    || (chassis && chassis.style.position === 'fixed' && chassis.style.left && !classicLive3dActive)
+  );
+}
+
+function clearClassicLive3dFace() {
+  /* Sempre: anche se i flag JS sono già false, la classe DOM può restare
+   * (is-live-3d-face + left:0/top:0 senza matrix = radio in alto a sinistra). */
+  const hadDom = Boolean(radio?.classList.contains('is-live-3d-face'));
+  classicLive3dActive = false;
+  classicFaceSettled = false;
+  classicLive3dRef = null;
+  classicLive3dLastQuad = null;
+  classicLive3dSuspendedForZoom = false;
+  radio?.classList.remove('is-live-3d-face');
+  clearChassisApproachPin();
+  if (chassis) {
+    chassis.style.opacity = '1';
+    chassis.style.filter = 'none';
+    chassis.style.removeProperty('transform');
+  }
+  return hadDom;
+}
+
+/* Fine approach: congela la posizione a schermo in fixed left/top, SENZA is-live-3d-face
+ * (quella classe con transform assente manda la radio in alto a sinistra). */
+function settleClassicFaceAfterApproach() {
+  if (!chassis) {
+    clearClassicLive3dFace();
+    return;
+  }
+  const live = Boolean(classicLive3dActive || radio?.classList.contains('is-live-3d-face'));
+  if (!live) {
+    clearClassicLive3dFace();
+    return;
+  }
+  const r = chassis.getBoundingClientRect();
+  classicLive3dActive = false;
+  classicLive3dRef = null;
+  classicLive3dLastQuad = null;
+  classicLive3dSuspendedForZoom = false;
+  radio?.classList.remove('is-live-3d-face');
+  chassis.style.transition = 'none';
+  chassis.style.position = 'fixed';
+  chassis.style.left = `${Math.round(r.left)}px`;
+  chassis.style.top = `${Math.round(r.top)}px`;
+  chassis.style.setProperty('width', `${Math.round(r.width)}px`, 'important');
+  chassis.style.setProperty('height', `${Math.round(r.height)}px`, 'important');
+  chassis.style.right = 'auto';
+  chassis.style.bottom = 'auto';
+  chassis.style.margin = '0';
+  chassis.style.transform = 'none';
+  chassis.style.setProperty('max-width', 'none', 'important');
+  chassis.style.setProperty('max-height', 'none', 'important');
+  chassis.style.zIndex = '1';
+  chassis.style.opacity = '1';
+  chassis.style.filter = 'none';
+  classicFaceSettled = true;
+}
+
+function suspendClassicLive3dForZoom(suspend) {
+  if (!classicLive3dActive && !classicLive3dSuspendedForZoom) return;
+  if (suspend) {
+    if (classicLive3dSuspendedForZoom) return;
+    classicLive3dSuspendedForZoom = true;
+    radio?.classList.remove('is-live-3d-face');
+    clearChassisApproachPin();
+    if (chassis) {
+      chassis.style.transition = 'none';
+      chassis.style.opacity = '1';
+      chassis.style.filter = 'none';
+    }
+    return;
+  }
+  if (!classicLive3dSuspendedForZoom) return;
+  classicLive3dSuspendedForZoom = false;
+  if (classicLive3dLastQuad && (radioSkinId === '' || radioSkinId === 'vintage50' || radioSkinId === 'mini50') && (sceneWorldBgHandle || sceneApproach3dHandle)) {
+    classicLive3dActive = false;
+    applyClassicLive3dQuad(classicLive3dLastQuad);
+  }
+}
+
+function world3dBgAlive() {
+  try {
+    const h = sceneWorldBgHandle;
+    if (!h) return false;
+    if (typeof h.isAlive === 'function') return Boolean(h.isAlive());
+    return Boolean(h.el?.isConnected);
+  } catch (e) {
+    return false;
+  }
+}
+
+function themeUsesParked3dBg(theme) {
+  return Boolean(theme?.approachWorld || theme?.id === 'banco-falegname');
+}
+
+let bootParkedHandle = null;
+let bootParkedGen = 0;
+let bootParkedInFlight = false;
+
+/* Snapshot all’arrivo del salotto 3D: all’avvio mostra QUESTO (fisso), non la JPG “lontana”. */
+const SOGGIORNO_FREEZE_KEY = 'mytuner-soggiorno-freeze-v1';
+let soggiornoFreezeDataUrl = '';
+
+function loadSoggiornoFreezeFromStorage() {
+  try {
+    const raw = String(localStorage.getItem(SOGGIORNO_FREEZE_KEY) || '');
+    soggiornoFreezeDataUrl = raw.startsWith('data:image/') ? raw : '';
+  } catch (e) {
+    soggiornoFreezeDataUrl = '';
+  }
+}
+
+function writeSoggiornoFreeze(dataUrl) {
+  if (!dataUrl || !String(dataUrl).startsWith('data:image/')) return;
+  soggiornoFreezeDataUrl = dataUrl;
+  try {
+    localStorage.setItem(SOGGIORNO_FREEZE_KEY, dataUrl);
+  } catch (e) {
+    try {
+      /* Quota: ritenta più leggero. */
+      const c = document.createElement('canvas');
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const maxW = 1280;
+          const scale = Math.min(1, maxW / Math.max(1, img.width));
+          c.width = Math.max(1, Math.round(img.width * scale));
+          c.height = Math.max(1, Math.round(img.height * scale));
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          const small = c.toDataURL('image/jpeg', 0.7);
+          soggiornoFreezeDataUrl = small;
+          localStorage.setItem(SOGGIORNO_FREEZE_KEY, small);
+        } catch (err) { /* ignore */ }
+      };
+      img.src = dataUrl;
+    } catch (err) { /* ignore */ }
+  }
+}
+
+function captureWorldParkFreeze(handle) {
+  try {
+    const canvas = handle?.el?.querySelector?.('canvas');
+    if (!canvas || canvas.width < 8 || canvas.height < 8) return;
+    writeSoggiornoFreeze(canvas.toDataURL('image/jpeg', 0.84));
+  } catch (e) { /* ignore */ }
+}
+
+function applySoggiornoFreezeCss() {
+  if (!radio) return false;
+  if (!soggiornoFreezeDataUrl) loadSoggiornoFreezeFromStorage();
+  if (!soggiornoFreezeDataUrl) return false;
+  radio.style.setProperty('--scene-bg', `url("${soggiornoFreezeDataUrl}")`);
+  radio.style.setProperty('--scene-bg-size', 'cover');
+  radio.style.setProperty('--scene-bg-pos', 'center center');
+  radio.classList.add('has-scene-bg');
+  radio.classList.remove('has-world-3d-bg');
+  return true;
+}
+
+/** Mai JPG “stanza vuota” come gameplay: freeze/HQ oppure niente (radio DOM sempre sopra). */
+function applyStableApproachBridge(theme) {
+  if (!radio || !theme) return false;
+  revealBootWorldChassis();
+  if (theme.id === 'banco-falegname') {
+    try { applyFalegGameplayBg(); } catch (e) { /* ignore */ }
+    return true;
+  }
+  if (theme.approachWorld) {
+    if (applySoggiornoFreezeCss()) return true;
+    /* Niente soggiorno-vuoto.jpg: resta scuro finché arriva il world 3D, con radio visibile. */
+    radio.classList.remove('has-scene-bg', 'is-boot-world-pending');
+    radio.style.removeProperty('--scene-bg');
+    radio.style.removeProperty('--scene-bg-size');
+    radio.style.removeProperty('--scene-bg-pos');
+    return true;
+  }
+  return false;
+}
+
+function revealBootWorldChassis() {
+  radio?.classList.remove('is-boot-world-pending');
+  if (chassis) {
+    chassis.style.transition = 'none';
+    chassis.style.opacity = '1';
+    chassis.style.filter = 'none';
+  }
+}
+
+/** Avvio/resume: world 3D già all’arrivo (radio CSS in primo piano). Nessuna carrellata. */
+async function bootParkedSceneWorld(opts = {}) {
+  const theme = BG_THEMES.find((t) => t.id === bgThemeId);
+  if (!theme?.approachWorld || !theme.approachModel) return;
+  if (world3dBgAlive()) {
+    revealBootWorldChassis();
+    return;
+  }
+  /* Già in caricamento per questo tema: mai uccidere il 1° boot e rilanciarne un 2°. */
+  if (bootParkedInFlight && bootParkedHandle) {
+    revealBootWorldChassis();
+    return;
+  }
+  const myGen = ++bootParkedGen;
+  bootParkedInFlight = true;
+  /* Ponte = freeze all’arrivo + radio SEMPRE visibile. Mai salone vuoto senza radio. */
+  applyStableApproachBridge(theme);
+  revealBootWorldChassis();
+  try { bootParkedHandle?.stop?.(); } catch (e) { /* ignore */ }
+  bootParkedHandle = null;
+  try {
+    const mod = await import(`./scene-approach-3d.js?v=${APP_VERSION}`);
+    if (myGen !== bootParkedGen || bgThemeId !== theme.id) {
+      if (myGen === bootParkedGen) bootParkedInFlight = false;
+      return;
+    }
+    if (world3dBgAlive()) {
+      bootParkedInFlight = false;
+      revealBootWorldChassis();
+      return;
+    }
+    const modelPath = approachModelForTheme(theme, {});
+    if (!modelPath) {
+      bootParkedInFlight = false;
+      revealBootWorldChassis();
+      return;
+    }
+    const v = `?v=${APP_VERSION}`;
+    /* Stessa geometria facciata delle animazioni (liveDomFace=true, onFaceQuad=null):
+       camEnd identico al pixel allo snapshot freeze (zero stacco 1ª→2ª immagine). */
+    const matchLiveFace = skinSupportsLive3dFace(theme);
+    const handle = mod.playApproach3D({
+      modelUrl: `${modelPath}${v}`,
+      worldUrl: `${theme.approachWorld}${v}`,
+      roomEmptyUrl: theme.approachRoomEmpty ? `${theme.approachRoomEmpty}${v}` : '',
+      roomWallUrl: theme.approachRoomWall ? `${theme.approachRoomWall}${v}` : '',
+      targetEl: chassis,
+      durationMs: 100,
+      startParked: true,
+      pose: readApproach3dPose(theme.id),
+      preset: theme.approachPreset || 'soggiorno',
+      photoAspect: theme.approachPhotoAspect || 0,
+      getFace: readGameplayFaceState,
+      liveDomFace: matchLiveFace,
+      onFaceQuad: null,
+      onReady: () => {
+        if (myGen !== bootParkedGen || bgThemeId !== theme.id) {
+          try { handle.stop?.(); } catch (e) { /* ignore */ }
+          return;
+        }
+        /* Rivela SEMPRE la radio DOM nello stesso istante in cui compare il salone 3D (mai salone vuoto!). */
+        revealBootWorldChassis();
+        radio?.classList.add('has-world-3d-bg');
+        radio?.classList.remove('has-scene-bg', 'is-scene-approaching', 'is-scene-arriving');
+        radio?.style.removeProperty('--scene-bg');
+      },
+      onDone: (info) => {
+        if (myGen !== bootParkedGen || bgThemeId !== theme.id) {
+          try { handle.stop?.(); } catch (e) { /* ignore */ }
+          if (bootParkedHandle === handle) bootParkedHandle = null;
+          return;
+        }
+        bootParkedInFlight = false;
+        bootParkedHandle = null;
+        if (info?.parked) {
+          parkWorld3dBgHandle(handle, theme.id);
+          revealBootWorldChassis();
+          radio?.classList.add('has-world-3d-bg');
+          radio?.classList.remove('has-scene-bg', 'is-scene-approaching', 'is-scene-arriving');
+          radio?.style.removeProperty('--scene-bg');
+          try { clearClassicLive3dFace(); } catch (e) { /* ignore */ }
+          window.setTimeout(() => {
+            if (sceneWorldBgHandle !== handle || bgThemeId !== theme.id) return;
+            try { captureWorldParkFreeze(handle); } catch (e) { /* ignore */ }
+          }, 150);
+          return;
+        }
+        try { handle.stop?.(); } catch (e) { /* ignore */ }
+        revealBootWorldChassis();
+        try { applyStableApproachBridge(theme); } catch (e) { /* ignore */ }
+      },
+      onFail: () => {
+        if (myGen !== bootParkedGen) return;
+        bootParkedInFlight = false;
+        bootParkedHandle = null;
+        revealBootWorldChassis();
+        try { applyStableApproachBridge(theme); } catch (e) { /* ignore */ }
+      }
+    });
+    if (myGen !== bootParkedGen || bgThemeId !== theme.id) {
+      try { handle.stop?.(); } catch (e) { /* ignore */ }
+      return;
+    }
+    bootParkedHandle = handle;
+  } catch (e) {
+    if (myGen === bootParkedGen) bootParkedInFlight = false;
+    bootParkedHandle = null;
+    revealBootWorldChassis();
+    try { applyStableApproachBridge(theme); } catch (err) { /* ignore */ }
+  }
+}
+
+function cancelBootParkedSceneWorld() {
+  bootParkedGen += 1;
+  bootParkedInFlight = false;
+  try { bootParkedHandle?.stop?.(); } catch (e) { /* ignore */ }
+  bootParkedHandle = null;
+  revealBootWorldChassis();
+}
+
+/**
+ * Interruzione (swipe radio / tap): mai lasciare la carrellata a metà.
+ * Torna subito allo stato fermo = world all’arrivo (o foto gameplay).
+ */
+function abortSceneApproachToStable() {
+  approachGen += 1;
+  approachInFlight = false;
+  window.clearTimeout(sceneApproachTimer);
+  window.clearTimeout(sceneApproachMidTimer);
+  sceneApproachTimer = 0;
+  sceneApproachMidTimer = 0;
+  try { sceneApproach3dHandle?.stop?.(); } catch (e) { /* ignore */ }
+  sceneApproach3dHandle = null;
+  try { clearClassicLive3dFace(); } catch (e) { /* ignore */ }
+  radio?.classList.remove('is-scene-approaching', 'is-scene-arriving');
+  if (chassis) {
+    chassis.style.transition = 'none';
+    chassis.style.opacity = '1';
+    chassis.style.filter = 'none';
+    try { applyV50Zoom(); } catch (e) { /* ignore */ }
+  }
+  if (sceneApproachEl) {
+    sceneApproachEl.classList.remove('is-run', 'is-mid', 'is-end');
+    if (sceneApproachEl.parentNode) {
+      sceneApproachEl.parentNode.removeChild(sceneApproachEl);
+      sceneApproachEl = null;
+    }
+  }
+  try { bgAnimApproachFinish?.(); } catch (e) { /* ignore */ }
+  /* Canvas a metà dolly: buttalo e riparti dall’arrivo stabile. */
+  stopWorld3dBg({ keepLiveFace: true });
+  const theme = BG_THEMES.find((t) => t.id === bgThemeId);
+  revealBootWorldChassis();
+  if (theme?.approachWorld) {
+    try { applyStableApproachBridge(theme); } catch (e) { /* ignore */ }
+    try { bootParkedSceneWorld({ keepChassisVisible: true }); } catch (e) { /* ignore */ }
+  } else if (theme?.id === 'banco-falegname') {
+    try { applyFalegGameplayBg(); } catch (e) {
+      try { applySceneBg(); } catch (err) { /* ignore */ }
+    }
+  } else {
+    try { applySceneBg(); } catch (e) { /* ignore */ }
+  }
+  try { syncBgAnimationSchedule(); } catch (e) { /* ignore */ }
+}
+
+/* Dopo standby/GPU sleep: se lo sfondo 3D parcheggiato è morto, ripristina (niente JPG obsolete). */
+function ensureSceneBgAfterResume() {
+  const theme = BG_THEMES.find((t) => t.id === bgThemeId) || BG_THEMES[0];
+  if (themeUsesParked3dBg(theme) && world3dBgAlive() && sceneWorldBgThemeId === theme.id) {
+    try { sceneWorldBgHandle.redraw?.(); } catch (e) { /* ignore */ }
+    return;
+  }
+  if (sceneWorldBgHandle || radio?.classList.contains('has-world-3d-bg')) {
+    stopWorld3dBg({ keepLiveFace: true });
+  }
+  revealBootWorldChassis();
+  if (theme?.approachWorld) {
+    if (bootParkedInFlight) {
+      revealBootWorldChassis();
+      return;
+    }
+    try { applyStableApproachBridge(theme); } catch (e) { /* ignore */ }
+    try { bootParkedSceneWorld({ keepChassisVisible: true }); } catch (e) { /* ignore */ }
+    return;
+  }
+  const apply = () => {
+    try { applySceneBg(); } catch (e) { /* ignore */ }
+  };
+  if (theme?.id === 'banco-falegname') {
+    try {
+      warmFalegnameBgMemory()
+        .then(() => { try { applyFalegGameplayBg(); } catch (e) { apply(); } })
+        .catch(() => { try { applyFalegGameplayBg(); } catch (e) { apply(); } });
+      return;
+    } catch (e) { /* fall through */ }
+  }
+  apply();
+}
+
+/* Ponte tra un’animazione e l’altra: sempre una foto tema, mai schermo nero. */
+/* Falegname: JPG tenute in RAM (blob + decode) così il cambio sfondo non riscarica. */
+const FALEG_FREEZE_KEY = 'mytuner-faleg-freeze-v1';
+const falegBgMem = {
+  vuoto: '',
+  hq: '',
+  detail: '',
+  freezeOn: false,
+  freezeSize: '',
+  freezePos: '',
+  warming: null
+};
+
+function readFalegFreezeSaved() {
+  try {
+    const raw = localStorage.getItem(FALEG_FREEZE_KEY);
+    if (!raw) return null;
+    const o = JSON.parse(raw);
+    if (!o?.bgSize || !o?.bgPos) return null;
+    return { bgSize: String(o.bgSize), bgPos: String(o.bgPos) };
+  } catch (e) {
+    return null;
+  }
+}
+
+function writeFalegFreezeSaved(frame) {
+  if (!frame?.bgSize || !frame?.bgPos) return;
+  try {
+    localStorage.setItem(FALEG_FREEZE_KEY, JSON.stringify({
+      bgSize: String(frame.bgSize),
+      bgPos: String(frame.bgPos)
+    }));
+  } catch (e) { /* ignore */ }
+}
+
+function loadFalegFreezeFromStorage() {
+  const saved = readFalegFreezeSaved();
+  if (!saved) return false;
+  falegBgMem.freezeOn = true;
+  falegBgMem.freezeSize = saved.bgSize;
+  falegBgMem.freezePos = saved.bgPos;
+  return true;
+}
+
+function falegBgHttp(kind) {
+  if (kind === 'detail') return `/img/bg/banco-falegname-detail-hd.jpg?v=${APP_VERSION}`;
+  if (kind === 'hq') return `/img/bg/banco-falegname-hq.jpg?v=${APP_VERSION}`;
+  return `/img/bg/banco-falegname-vuoto.jpg?v=${APP_VERSION}`;
+}
+
+function falegBgUrl(kind) {
+  const mem = kind === 'detail' ? falegBgMem.detail : (kind === 'hq' ? falegBgMem.hq : falegBgMem.vuoto);
+  return mem || falegBgHttp(kind);
+}
+
+function falegBgCss(kind) {
+  const mem = kind === 'detail' ? falegBgMem.detail : (kind === 'hq' ? falegBgMem.hq : falegBgMem.vuoto);
+  /* Solo blob già in RAM: niente HTTP “a caldo” (prima volta = ricarica ritaglio). */
+  return mem ? `url("${mem}")` : 'none';
+}
+
+function warmFalegnameBgMemory() {
+  if (falegBgMem.hq && falegBgMem.vuoto && falegBgMem.detail) return Promise.resolve();
+  if (falegBgMem.warming) return falegBgMem.warming;
+  falegBgMem.warming = (async () => {
+    try {
+      await Promise.all(['vuoto', 'hq', 'detail'].map(async (kind) => {
+        if (falegBgMem[kind]) return;
+        const http = falegBgHttp(kind);
+        try {
+          const res = await fetch(http, { credentials: 'same-origin', cache: 'force-cache' });
+          if (!res.ok) return;
+          const blob = await res.blob();
+          const blobUrl = URL.createObjectURL(blob);
+          const img = new Image();
+          img.decoding = 'async';
+          img.src = blobUrl;
+          await img.decode();
+          falegBgMem[kind] = blobUrl;
+        } catch (e) { /* riprova al prossimo warm */ }
+      }));
+    } finally {
+      /* Se manca ancora qualcosa, permetti un nuovo tentativo. */
+      falegBgMem.warming = null;
+    }
+  })();
+  return falegBgMem.warming;
+}
+
+function clearFalegFreeze(opts = {}) {
+  falegBgMem.freezeOn = false;
+  falegBgMem.freezeSize = '';
+  falegBgMem.freezePos = '';
+  if (opts.forgetSaved) {
+    try { localStorage.removeItem(FALEG_FREEZE_KEY); } catch (e) { /* ignore */ }
+  }
+}
+
+/**
+ * Freeze = HQ già in RAM + framing CSS (stesso fotogramma del 3D).
+ * Attende il blob: le prime volte senza memoria altrimenti ricaricano un ritaglio HTTP.
+ */
+async function applyFalegFreezeFrame(frame) {
+  if (!radio || !frame?.bgSize || !frame?.bgPos) return false;
+  try { await warmFalegnameBgMemory(); } catch (e) { /* ignore */ }
+  if (!falegBgMem.hq) {
+    try { await warmFalegnameBgMemory(); } catch (e) { /* ignore */ }
+  }
+  if (!falegBgMem.hq) return false;
+  falegBgMem.freezeOn = true;
+  falegBgMem.freezeSize = frame.bgSize;
+  falegBgMem.freezePos = frame.bgPos;
+  writeFalegFreezeSaved(frame);
+  radio.style.setProperty('--scene-bg', `url("${falegBgMem.hq}")`);
+  radio.style.setProperty('--scene-bg-size', frame.bgSize);
+  radio.style.setProperty('--scene-bg-pos', frame.bgPos);
+  radio.classList.add('has-scene-bg');
+  radio.classList.remove('has-world-3d-bg');
+  /* Un frame: il browser ha già decodificato il blob, niente flash di ricarica. */
+  await new Promise((r) => requestAnimationFrame(() => r()));
+  return true;
+}
+
+function restoreFalegFreezeCss() {
+  if (!radio) return false;
+  if (!falegBgMem.freezeOn || !falegBgMem.freezeSize) loadFalegFreezeFromStorage();
+  if (!falegBgMem.freezeOn || !falegBgMem.freezeSize) return false;
+  const hq = falegBgMem.hq || falegBgHttp('hq');
+  radio.style.setProperty('--scene-bg', `url("${hq}")`);
+  radio.style.setProperty('--scene-bg-size', falegBgMem.freezeSize);
+  radio.style.setProperty('--scene-bg-pos', falegBgMem.freezePos);
+  radio.classList.add('has-scene-bg');
+  radio.classList.remove('has-world-3d-bg');
+  return true;
+}
+
+/**
+ * Gameplay falegname: sempre HQ + framing fine-zoom (mai vuoto+contain = ritaglio letterbox).
+ * Se non c’è freeze salvato, usa un default vicino all’arrivo 3D.
+ */
+function applyFalegGameplayBg() {
+  if (!radio) return;
+  if (restoreFalegFreezeCss()) return;
+  const hq = falegBgMem.hq || falegBgHttp('hq');
+  /* Default: zoom sul banco (come fine dolly), riempie lo schermo. */
+  const size = '215% 215%';
+  const pos = '50% 56%';
+  falegBgMem.freezeOn = true;
+  falegBgMem.freezeSize = size;
+  falegBgMem.freezePos = pos;
+  radio.style.setProperty('--scene-bg', `url("${hq}")`);
+  radio.style.setProperty('--scene-bg-size', size);
+  radio.style.setProperty('--scene-bg-pos', pos);
+  radio.classList.add('has-scene-bg');
+  radio.classList.remove('has-world-3d-bg');
+}
+
+function ensureThemeImageBridge(theme, opts = {}) {
+  /* keepBg: non spegnere lo sfondo/world attuale prima del 3D. */
+  if (!opts.keepBg) stopWorld3dBg();
+  if (!radio || !theme?.image) return;
+  revealBootWorldChassis();
+  /* keepBg: non cambiare lo screenshot/sfondo prima dell'animazione 3D. */
+  if (!opts.keepBg) {
+    radio.classList.remove('has-world-3d-bg');
+    /* Mai vuoto.jpg / banco-vuoto: ponte stabile con radio sempre visibile. */
+    if (theme.id === 'banco-falegname' || theme.approachWorld) {
+      applyStableApproachBridge(theme);
+    } else {
+      radio.classList.add('has-scene-bg');
+      radio.style.setProperty('--scene-bg', `url("${theme.image}")`);
+    }
+  } else if (!world3dBgAlive()) {
+    radio.classList.add('has-scene-bg');
+  }
+  if (chassis) {
+    chassis.style.transition = 'none';
+    chassis.style.opacity = '1';
+    chassis.style.filter = 'none';
+  }
+}
+
+/** Avvio/approach falegname: niente JPG ritagliato sotto — solo colore, poi il 3D. */
+function clearFalegCroppedBridge() {
+  clearFalegFreeze();
+  try {
+    const all = readAllApproach3dPoses();
+    const p = all['banco-falegname'];
+    if (p && (p.bgSize || p.bgPos)) {
+      delete p.bgSize;
+      delete p.bgPos;
+      all['banco-falegname'] = p;
+      localStorage.setItem(APPROACH3D_POSE_KEY, JSON.stringify(all));
+    }
+  } catch (e) { /* ignore */ }
+  if (!radio) return;
+  radio.style.removeProperty('--scene-bg');
+  radio.style.removeProperty('--scene-bg-size');
+  radio.style.removeProperty('--scene-bg-pos');
+  radio.classList.add('has-scene-bg');
+}
+
+function applyThemeApproachStartBg(theme) {
+  if (!radio || !theme) return;
+  /* Se il world 3D è ancora a schermo, non sostituirlo con una JPG “finale” (niente anteprima). */
+  if (world3dBgAlive()) return;
+  /* Mai vuoto: ponte stabile con radio, oppure lascia lo sfondo precedente. */
+  if (theme.id === 'banco-falegname' || theme.approachWorld) {
+    applyStableApproachBridge(theme);
+  }
+}
 
 function readBgThemeId() {
   try {
@@ -8465,10 +9955,62 @@ function layoutFullscreenFit() {
   radio.style.setProperty('--fit-h', `${Math.floor(ah)}px`);
 }
 
-/* Calcola nicchia per una skin (Classic/Vintage hanno formati diversi) */
+/* Override nicchia per skin — SEMPRE dal tema corrente (niente misure condivise tra temi). */
+function nicheParamsForSkin(theme, skinId) {
+  const ov = skinId === 'mini50'
+    ? theme.nicheMini50
+    : (skinId === 'vintage50' ? theme.nicheVintage50 : theme.nicheClassic);
+  return {
+    niche: ov?.niche || theme.niche,
+    nichePad: ov?.nichePad ?? theme.nichePad,
+    nicheShrink: ov?.nicheShrink ?? theme.nicheShrink,
+    nicheAlign: ov?.nicheAlign || theme.nicheAlign || 'bottom',
+    nicheBottomGap: ov?.nicheBottomGap ?? theme.nicheBottomGap,
+    uiScale: Boolean(ov?.uiScale),
+    fitViewport: Boolean(ov?.fitViewport),
+    maxViewFracH: Number(ov?.maxViewFracH) || 0
+  };
+}
+
+/** Se il tema lo chiede: tieni la radio dentro il viewport (cover landscape su portrait sballava Classic). */
+function fitNicheBoxToViewport(box, params, viewW, viewH, aspect) {
+  if (!box || !params?.fitViewport) return box;
+  const marginX = Math.max(8, Math.round(viewW * 0.02));
+  const marginY = Math.max(8, Math.round(viewH * 0.02));
+  const maxW = Math.max(120, viewW - marginX * 2);
+  const fracH = params.maxViewFracH > 0 ? params.maxViewFracH : 0.54;
+  const maxH = Math.max(80, Math.min(viewH - marginY * 2, viewH * fracH));
+  let w = box.w;
+  let h = box.h;
+  const ar = aspect > 0 ? aspect : (w / Math.max(1, h));
+  if (w > maxW) {
+    w = maxW;
+    h = w / ar;
+  }
+  if (h > maxH) {
+    h = maxH;
+    w = h * ar;
+  }
+  /* Mantieni il bordo inferiore sullo scaffale, poi clamp nello schermo */
+  const bottom = box.top + box.h;
+  let left = box.left + (box.w - w) / 2;
+  let top = bottom - h;
+  left = Math.min(Math.max(marginX, left), viewW - w - marginX);
+  top = Math.min(Math.max(marginY, top), viewH - h - marginY);
+  return {
+    left: Math.round(left),
+    top: Math.round(top),
+    w: Math.round(w),
+    h: Math.round(h)
+  };
+}
+
+/* Calcola nicchia per una skin (Classic / Vintage 50 / Mini Radio 50 hanno formati diversi) */
 function computeNicheLayout(skinId) {
   const theme = BG_THEMES.find((t) => t.id === bgThemeId);
-  if (!theme?.niche) return null;
+  if (!theme?.niche && !theme?.nicheMini50 && !theme?.nicheVintage50 && !theme?.nicheClassic) return null;
+  const params = nicheParamsForSkin(theme, skinId);
+  if (!params.niche) return null;
   const { w: viewW, h: viewH } = viewportFitBox();
   const imgW = Number(theme.imgW) || 1024;
   const imgH = Number(theme.imgH) || 636;
@@ -8477,48 +10019,99 @@ function computeNicheLayout(skinId) {
   const dispH = imgH * scale;
   const offsetX = (viewW - dispW) / 2;
   const offsetY = (viewH - dispH) / 2;
-  const n = theme.niche;
-  const pad = Number(theme.nichePad) || 0.03;
+  const n = params.niche;
+  const pad = Number(params.nichePad) || 0.03;
   const padX = pad * n.w;
   const padY = pad * n.h;
   const nx = offsetX + (n.x + padX) * dispW;
   const ny = offsetY + (n.y + padY) * dispH;
   const nw = Math.max(48, (n.w - padX * 2) * dispW);
   const nh = Math.max(36, (n.h - padY * 2) * dispH);
-  const aspect = skinId === 'vintage50' ? (978 / 508) : 2.05;
+  const aspect = skinId === 'vintage50'
+    ? (978 / 508)
+    : (skinId === 'mini50' ? (1024 / 738) : 2.05);
   let cw = nw;
   let ch = cw / aspect;
   if (ch > nh) {
     ch = nh;
     cw = ch * aspect;
   }
-  const shrink = Number(theme.nicheShrink) || 0.95;
+  const shrink = Number(params.nicheShrink) || 0.95;
   cw *= shrink;
   ch *= shrink;
   const left = nx + (nw - cw) / 2;
-  const align = theme.nicheAlign || 'bottom';
-  const gap = (Number(theme.nicheBottomGap) || 0) * dispH;
+  const align = params.nicheAlign || 'bottom';
+  const gap = (Number(params.nicheBottomGap) || 0) * dispH;
   const top = align === 'center'
     ? ny + (nh - ch) / 2
     : ny + Math.max(0, nh - ch) - gap;
-  return {
+  const box = {
     left: Math.round(left),
     top: Math.round(top),
     w: Math.round(cw),
     h: Math.round(ch)
   };
+  return fitNicheBoxToViewport(box, params, viewW, viewH, aspect);
+}
+
+function clearClassicNicheUiScale(el = radio) {
+  if (!el) return;
+  el.classList.remove('is-classic-niche-uiscale');
+  el.style.removeProperty('--classic-niche-scale');
+}
+
+function clearSceneNicheState(el = radio) {
+  if (!el) return;
+  el.classList.remove('is-scene-niche', 'is-classic-niche-uiscale');
+  el.style.removeProperty('--niche-left');
+  el.style.removeProperty('--niche-top');
+  el.style.removeProperty('--niche-w');
+  el.style.removeProperty('--niche-h');
+  el.style.removeProperty('--classic-niche-scale');
+}
+
+/* Isola lo stato del tema corrente su #radio: nessun residuo del tema precedente
+   (nicchia, fullscreen, skin acciaio o pin 3D) può contaminare il tema nuovo. */
+function syncThemeStateOnRadio(theme, opts = {}) {
+  if (!radio) return;
+  const t = theme || BG_THEMES[0];
+  radio.dataset.bgTheme = t.id || '';
+  radio.classList.toggle('is-falegname-play', t.id === 'banco-falegname');
+  if (!t.niche && !t.nicheMini50 && !t.nicheVintage50 && !t.nicheClassic) {
+    clearSceneNicheState(radio);
+  }
+  if (t.fit !== 'fullscreen') {
+    radio.classList.remove('is-fit-fullscreen');
+    radio.style.removeProperty('--fit-w');
+    radio.style.removeProperty('--fit-h');
+    radio.style.removeProperty('--fit-pad');
+  }
+  [...radio.classList].forEach((cls) => {
+    if (cls.startsWith('skin-') && cls !== 'skin-vintage50' && cls !== 'skin-mini50') {
+      radio.classList.remove(cls);
+    }
+  });
+  if (t.skin) radio.classList.add(`skin-${t.skin}`);
+  if (!t.approach && !opts.keepLiveFace) {
+    clearClassicLive3dFace();
+  }
+  if (!t.realCam) {
+    radio.classList.remove('has-real-bg');
+    try { stopRealBgTheme(); } catch (e) { /* ignore */ }
+  }
 }
 
 /* Posiziona la radio dentro lo scomparto dello sfondo (cover + center) */
 function layoutSceneNiche() {
+  if (poseNicheLock) return;
   if (!radio) return;
+  const theme = BG_THEMES.find((t) => t.id === bgThemeId);
   const box = computeNicheLayout(radioSkinId);
   if (!box) {
-    radio.classList.remove('is-scene-niche');
-    radio.style.removeProperty('--niche-left');
-    radio.style.removeProperty('--niche-top');
-    radio.style.removeProperty('--niche-w');
-    radio.style.removeProperty('--niche-h');
+    clearSceneNicheState(radio);
+    requestAnimationFrame(() => {
+      try { placeTuneBridge(); scheduleMarqueeSync(); } catch (e) { /* ignore */ }
+    });
     return;
   }
   radio.classList.add('is-scene-niche');
@@ -8526,6 +10119,18 @@ function layoutSceneNiche() {
   radio.style.setProperty('--niche-top', `${box.top}px`);
   radio.style.setProperty('--niche-w', `${box.w}px`);
   radio.style.setProperty('--niche-h', `${box.h}px`);
+  /* Controlli Classic in cqw: solo temi con uiScale (panoramico). */
+  const params = theme ? nicheParamsForSkin(theme, radioSkinId) : null;
+  const wantUiScale = Boolean(
+    params?.uiScale
+    && radioSkinId !== 'vintage50'
+    && radioSkinId !== 'mini50'
+  );
+  if (wantUiScale) radio.classList.add('is-classic-niche-uiscale');
+  else clearClassicNicheUiScale(radio);
+  requestAnimationFrame(() => {
+    try { placeTuneBridge(); scheduleMarqueeSync(); } catch (e) { /* ignore */ }
+  });
 }
 
 function scheduleFullscreenFit() {
@@ -8536,28 +10141,703 @@ function scheduleFullscreenFit() {
   }, 40);
 }
 
-function applySceneBg() {
+/* ——— Sfondo Real: fotocamera posteriore live → fermo immagine a risparmio batteria, riattivata dal movimento ——— */
+const REAL_BG_WARMUP_MS = 1800;
+const REAL_BG_STILL_MS = 2200;
+const REAL_BG_POST_SNAP_GRACE_MS = 380;
+const REAL_BG_ROT_THRESH = 14;       /* deg/s giroscopio */
+const REAL_BG_ACC_THRESH = 0.85;     /* m/s² accelerazione lineare */
+const REAL_BG_ACC_G_DELTA = 0.78;    /* m/s² variazione accelerazione con gravità */
+const REAL_BG_ORI_STEP_DEG = 2.0;    /* deg step tra due letture orientamento */
+const REAL_BG_ORI_ANCHOR_DEG = 3.2;  /* deg spostamento cumulativo dalla posa dello scatto */
+
+const realBg = {
+  active: false,
+  gen: 0,
+  root: null,
+  canvas: null,
+  video: null,
+  hintBtn: null,
+  stream: null,
+  starting: false,
+  live: false,
+  hasStill: false,
+  liveSince: 0,
+  lastMoveAt: 0,
+  lastSnapAt: 0,
+  snapTimer: 0,
+  motionBound: false,
+  motionPermState: '',
+  gestureUnlockBound: false,
+  lastAccG: null,
+  lastOri: null,
+  snapOri: null,
+  warnedNoCam: false,
+  lastOrientKey: ''
+};
+
+function realBgAngleDiffDeg(a, b) {
+  let d = ((a - b + 540) % 360) - 180;
+  if (d < -180) d += 360;
+  return Math.abs(d);
+}
+
+function setRealBgHint(text) {
+  ensureRealBgDom();
+  const btn = realBg.hintBtn;
+  if (!btn) return;
+  if (!text) {
+    btn.hidden = true;
+    btn.textContent = '';
+    return;
+  }
+  btn.textContent = String(text);
+  btn.hidden = false;
+}
+
+function ensureRealBgDom() {
+  if (realBg.root?.isConnected) return realBg.root;
+  const root = document.createElement('div');
+  root.id = 'realBgLayer';
+  root.className = 'real-bg-layer';
+  root.setAttribute('aria-hidden', 'true');
+
+  const canvas = document.createElement('canvas');
+  canvas.className = 'real-bg-still';
+
+  const video = document.createElement('video');
+  video.className = 'real-bg-video';
+  video.autoplay = true;
+  video.muted = true;
+  video.defaultMuted = true;
+  video.playsInline = true;
+  video.setAttribute('autoplay', '');
+  video.setAttribute('muted', '');
+  video.setAttribute('playsinline', '');
+  video.setAttribute('webkit-playsinline', '');
+
+  root.append(canvas, video);
+  if (radio?.parentNode) radio.parentNode.insertBefore(root, radio);
+  else document.body.appendChild(root);
+
+  let hintBtn = document.getElementById('realBgHint');
+  if (!hintBtn) {
+    hintBtn = document.createElement('button');
+    hintBtn.id = 'realBgHint';
+    hintBtn.type = 'button';
+    hintBtn.className = 'real-bg-hint';
+    hintBtn.hidden = true;
+    hintBtn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      if (!realBg.active) return;
+      realBg.warnedNoCam = false;
+      setRealBgHint('');
+      startRealBgCamera({ reason: 'retry' });
+    });
+    document.body.appendChild(hintBtn);
+  }
+
+  realBg.root = root;
+  realBg.canvas = canvas;
+  realBg.video = video;
+  realBg.hintBtn = hintBtn;
+  return root;
+}
+
+function clearRealBgSnapTimer() {
+  if (realBg.snapTimer) {
+    window.clearTimeout(realBg.snapTimer);
+    realBg.snapTimer = 0;
+  }
+}
+
+function stopRealBgStreamOnly() {
+  clearRealBgSnapTimer();
+  realBg.starting = false;
+  realBg.live = false;
+  const s = realBg.stream;
+  realBg.stream = null;
+  if (s) {
+    try { s.getTracks().forEach((t) => { try { t.stop(); } catch (e) { /* ignore */ } }); } catch (e) { /* ignore */ }
+  }
+  if (realBg.video) {
+    try { realBg.video.pause(); } catch (e) { /* ignore */ }
+    try { realBg.video.srcObject = null; } catch (e) { /* ignore */ }
+  }
+}
+
+function onRealBgMotionDetected() {
+  if (!realBg.active || document.hidden) return;
+  const now = performance.now();
+  if (!realBg.live && !realBg.starting && (now - realBg.lastSnapAt) < REAL_BG_POST_SNAP_GRACE_MS) {
+    return;
+  }
+  realBg.lastMoveAt = now;
+  if (!realBg.live && !realBg.starting) {
+    startRealBgCamera({ reason: 'motion' });
+  } else {
+    scheduleRealBgSnap();
+  }
+}
+
+function handleRealBgDeviceMotion(ev) {
+  if (!realBg.active || document.hidden) return;
+  let moved = false;
+  const rr = ev?.rotationRate;
+  if (rr) {
+    const rA = Number(rr.alpha) || 0;
+    const rB = Number(rr.beta) || 0;
+    const rG = Number(rr.gamma) || 0;
+    if (Math.hypot(rA, rB, rG) >= REAL_BG_ROT_THRESH) moved = true;
+  }
+  const acc = ev?.acceleration;
+  if (!moved && acc) {
+    const ax = Number(acc.x) || 0;
+    const ay = Number(acc.y) || 0;
+    const az = Number(acc.z) || 0;
+    if (Math.hypot(ax, ay, az) >= REAL_BG_ACC_THRESH) moved = true;
+  }
+  const accG = ev?.accelerationIncludingGravity;
+  if (accG) {
+    const gx = Number(accG.x);
+    const gy = Number(accG.y);
+    const gz = Number(accG.z);
+    if (Number.isFinite(gx) && Number.isFinite(gy) && Number.isFinite(gz)) {
+      if (!moved && realBg.lastAccG) {
+        const d = Math.hypot(gx - realBg.lastAccG.x, gy - realBg.lastAccG.y, gz - realBg.lastAccG.z);
+        if (d >= REAL_BG_ACC_G_DELTA) moved = true;
+      }
+      realBg.lastAccG = { x: gx, y: gy, z: gz };
+    }
+  }
+  if (moved) onRealBgMotionDetected();
+}
+
+function handleRealBgDeviceOrientation(ev) {
+  if (!realBg.active || document.hidden) return;
+  const a = Number(ev?.alpha);
+  const b = Number(ev?.beta);
+  const g = Number(ev?.gamma);
+  if (!Number.isFinite(a) && !Number.isFinite(b) && !Number.isFinite(g)) return;
+  const cur = {
+    a: Number.isFinite(a) ? a : 0,
+    b: Number.isFinite(b) ? b : 0,
+    g: Number.isFinite(g) ? g : 0
+  };
+  let moved = false;
+  if (realBg.lastOri) {
+    const step = Math.max(
+      realBgAngleDiffDeg(cur.a, realBg.lastOri.a),
+      Math.abs(cur.b - realBg.lastOri.b),
+      Math.abs(cur.g - realBg.lastOri.g)
+    );
+    if (step >= REAL_BG_ORI_STEP_DEG) moved = true;
+  }
+  if (!moved && !realBg.live && realBg.snapOri) {
+    const drift = Math.max(
+      realBgAngleDiffDeg(cur.a, realBg.snapOri.a),
+      Math.abs(cur.b - realBg.snapOri.b),
+      Math.abs(cur.g - realBg.snapOri.g)
+    );
+    if (drift >= REAL_BG_ORI_ANCHOR_DEG) moved = true;
+  }
+  realBg.lastOri = cur;
+  if (moved) onRealBgMotionDetected();
+}
+
+function handleRealBgOrientationResize() {
+  if (!realBg.active || document.hidden) return;
+  const key = `${window.innerWidth > window.innerHeight ? 'L' : 'P'}`;
+  if (realBg.lastOrientKey && realBg.lastOrientKey !== key) {
+    realBg.lastOrientKey = key;
+    onRealBgMotionDetected();
+  } else {
+    realBg.lastOrientKey = key;
+  }
+}
+
+function bindRealBgMotionListeners() {
+  if (realBg.motionBound) return;
+  realBg.motionBound = true;
+  realBg.lastAccG = null;
+  realBg.lastOri = null;
+  realBg.lastOrientKey = window.innerWidth > window.innerHeight ? 'L' : 'P';
+  window.addEventListener('devicemotion', handleRealBgDeviceMotion, { passive: true });
+  window.addEventListener('deviceorientation', handleRealBgDeviceOrientation, { passive: true });
+  window.addEventListener('orientationchange', handleRealBgOrientationResize, { passive: true });
+  window.addEventListener('resize', handleRealBgOrientationResize, { passive: true });
+}
+
+function unbindRealBgMotionListeners() {
+  if (!realBg.motionBound) return;
+  realBg.motionBound = false;
+  window.removeEventListener('devicemotion', handleRealBgDeviceMotion);
+  window.removeEventListener('deviceorientation', handleRealBgDeviceOrientation);
+  window.removeEventListener('orientationchange', handleRealBgOrientationResize);
+  window.removeEventListener('resize', handleRealBgOrientationResize);
+  realBg.lastAccG = null;
+  realBg.lastOri = null;
+  realBg.snapOri = null;
+}
+
+function needsIosMotionPermission() {
+  try {
+    return (
+      (typeof window.DeviceMotionEvent !== 'undefined' && typeof window.DeviceMotionEvent.requestPermission === 'function')
+      || (typeof window.DeviceOrientationEvent !== 'undefined' && typeof window.DeviceOrientationEvent.requestPermission === 'function')
+    );
+  } catch (e) {
+    return false;
+  }
+}
+
+/** Va chiamato sincronamente dentro un gesto utente su iOS 13+ per sbloccare i sensori. */
+function requestRealBgMotionPermission() {
+  try {
+    if (realBg.motionPermState === 'granted') {
+      if (realBg.active) bindRealBgMotionListeners();
+      return;
+    }
+    const reqs = [];
+    if (typeof window.DeviceMotionEvent !== 'undefined' && typeof window.DeviceMotionEvent.requestPermission === 'function') {
+      reqs.push(window.DeviceMotionEvent.requestPermission().catch(() => 'denied'));
+    }
+    if (typeof window.DeviceOrientationEvent !== 'undefined' && typeof window.DeviceOrientationEvent.requestPermission === 'function') {
+      reqs.push(window.DeviceOrientationEvent.requestPermission().catch(() => 'denied'));
+    }
+    if (!reqs.length) {
+      realBg.motionPermState = 'granted';
+      if (realBg.active) bindRealBgMotionListeners();
+      return;
+    }
+    Promise.all(reqs).then((results) => {
+      if (results.some((r) => r === 'granted')) {
+        realBg.motionPermState = 'granted';
+        if (realBg.active) bindRealBgMotionListeners();
+      } else {
+        realBg.motionPermState = 'denied';
+      }
+    }).catch(() => {});
+  } catch (e) { /* ignore */ }
+}
+
+function handleRealBgGestureUnlock() {
+  if (!realBg.active) {
+    unbindRealBgGestureUnlock();
+    return;
+  }
+  if (realBg.video && realBg.stream && realBg.video.paused) {
+    try { realBg.video.play().catch(() => {}); } catch (e) { /* ignore */ }
+  }
+  /* Prima che parta la camera, non aprire il prompt motion iOS in conflitto con quello fotocamera. */
+  if (realBg.live || realBg.hasStill) {
+    unbindRealBgGestureUnlock();
+    requestRealBgMotionPermission();
+  } else if (!realBg.starting) {
+    startRealBgCamera({ reason: 'gesture' });
+  }
+}
+
+function bindRealBgGestureUnlock() {
+  if (realBg.gestureUnlockBound) return;
+  realBg.gestureUnlockBound = true;
+  window.addEventListener('pointerdown', handleRealBgGestureUnlock, { passive: true, capture: true });
+}
+
+function unbindRealBgGestureUnlock() {
+  if (!realBg.gestureUnlockBound) return;
+  realBg.gestureUnlockBound = false;
+  window.removeEventListener('pointerdown', handleRealBgGestureUnlock, true);
+}
+
+function scheduleRealBgSnap() {
+  clearRealBgSnapTimer();
+  if (!realBg.active || !realBg.live || document.hidden) return;
+  const now = performance.now();
+  const waitMove = REAL_BG_STILL_MS - (now - realBg.lastMoveAt);
+  const waitWarm = REAL_BG_WARMUP_MS - (now - realBg.liveSince);
+  const delay = Math.max(120, Math.round(Math.max(waitMove, waitWarm)));
+  realBg.snapTimer = window.setTimeout(() => {
+    realBg.snapTimer = 0;
+    snapRealBgAndSleepCamera();
+  }, delay);
+}
+
+function captureRealBgFrameToCanvas() {
+  const video = realBg.video;
+  const canvas = realBg.canvas;
+  if (!video || !canvas) return false;
+  const vw = video.videoWidth || 0;
+  const vh = video.videoHeight || 0;
+  if (vw < 8 || vh < 8 || video.readyState < 2) return false;
+  try {
+    if (canvas.width !== vw || canvas.height !== vh) {
+      canvas.width = vw;
+      canvas.height = vh;
+    }
+    const ctx = canvas.getContext('2d', { alpha: false });
+    if (!ctx) return false;
+    ctx.drawImage(video, 0, 0, vw, vh);
+    realBg.hasStill = true;
+    canvas.classList.add('is-ready');
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+function snapRealBgAndSleepCamera() {
+  if (!realBg.active || !realBg.live) return;
+  const now = performance.now();
+  if ((now - realBg.lastMoveAt) < (REAL_BG_STILL_MS - 100)) {
+    scheduleRealBgSnap();
+    return;
+  }
+  const ok = captureRealBgFrameToCanvas();
+  if (!ok) {
+    /* Video non ancora pronto: riprova tra poco */
+    realBg.snapTimer = window.setTimeout(() => {
+      realBg.snapTimer = 0;
+      snapRealBgAndSleepCamera();
+    }, 260);
+    return;
+  }
+  realBg.lastSnapAt = performance.now();
+  realBg.snapOri = realBg.lastOri ? { ...realBg.lastOri } : null;
+  const snapGen = realBg.gen;
+  /* Aspetta 1 frame così il canvas è già compositato sotto il video → zero stacco / zero flash. */
+  window.requestAnimationFrame(() => {
+    if (snapGen !== realBg.gen) return;
+    if (realBg.video) {
+      realBg.video.classList.add('is-instant');
+      realBg.video.classList.remove('is-live');
+      void realBg.video.offsetWidth;
+    }
+    stopRealBgStreamOnly();
+  });
+}
+
+function realBgPromiseTimeout(promise, ms, errCode) {
+  return new Promise((resolve, reject) => {
+    const t = window.setTimeout(() => {
+      const e = new Error(errCode || 'TIMEOUT');
+      e.name = errCode || 'TimeoutError';
+      reject(e);
+    }, ms);
+    Promise.resolve(promise).then(
+      (v) => { window.clearTimeout(t); resolve(v); },
+      (e) => { window.clearTimeout(t); reject(e); }
+    );
+  });
+}
+
+async function openRealBgCameraStream() {
+  const md = navigator?.mediaDevices;
+  const legacyGum = navigator?.getUserMedia || navigator?.webkitGetUserMedia || navigator?.mozGetUserMedia;
+  const getGum = (constraints) => {
+    if (md && typeof md.getUserMedia === 'function') {
+      return md.getUserMedia(constraints);
+    }
+    if (typeof legacyGum === 'function') {
+      return new Promise((res, rej) => legacyGum.call(navigator, constraints, res, rej));
+    }
+    const e = new Error('NO_CAMERA_API');
+    e.name = 'NoCameraApi';
+    return Promise.reject(e);
+  };
+
+  /* Vincoli leggeri prima (evita OverconstrainedError/freeze su tablet Android e iPad). */
+  const attempts = [
+    { video: { facingMode: { ideal: 'environment' } }, audio: false },
+    { video: { facingMode: 'environment' }, audio: false }
+  ];
+
+  /* Se disponibile, aggiungi deviceId della camera posteriore reale come fallback. */
+  try {
+    if (md?.enumerateDevices) {
+      const devs = await md.enumerateDevices();
+      const rear = devs.find((d) => d.kind === 'videoinput' && /back|rear|environment|posteriore|world/i.test(d.label || ''));
+      if (rear?.deviceId) {
+        attempts.push({ video: { deviceId: { exact: rear.deviceId } }, audio: false });
+      }
+    }
+  } catch (e) { /* ignore */ }
+
+  attempts.push({ video: true, audio: false });
+
+  let lastErr = null;
+  for (const constraints of attempts) {
+    try {
+      return await realBgPromiseTimeout(getGum(constraints), 9000, 'CameraTimeout');
+    } catch (err) {
+      lastErr = err;
+      /* Permesso negato o API assente: inutile ritentare con altri vincoli. */
+      if (
+        err?.name === 'NotAllowedError'
+        || err?.name === 'PermissionDeniedError'
+        || err?.name === 'NoCameraApi'
+      ) break;
+    }
+  }
+  throw lastErr || new Error('CAMERA_FAILED');
+}
+
+function realBgErrorLabel(err) {
+  const name = String(err?.name || err?.message || '');
+  if (/NotAllowed|PermissionDenied/i.test(name)) {
+    const isNative = Boolean(window.Capacitor?.isNativePlatform?.());
+    return isNative
+      ? 'Aggiorna APK per permesso fotocamera'
+      : 'Permesso fotocamera negato · Tocca per riprovare';
+  }
+  if (/NotFound|DevicesNotFound/i.test(name)) return 'Fotocamera non trovata';
+  if (/NotReadable|TrackStart/i.test(name)) return 'Fotocamera occupata · Tocca per riprovare';
+  if (/NoCameraApi/i.test(name)) {
+    return window.isSecureContext
+      ? 'Fotocamera non supportata dal browser'
+      : 'Fotocamera richiede HTTPS';
+  }
+  if (/Timeout/i.test(name)) return 'Fotocamera non risponde · Tocca per riprovare';
+  return 'Attiva fotocamera · Tocca qui';
+}
+
+async function startRealBgCamera(opts = {}) {
+  if (!realBg.active || document.hidden) return;
+  if (realBg.live || realBg.starting) {
+    realBg.lastMoveAt = performance.now();
+    scheduleRealBgSnap();
+    return;
+  }
+  ensureRealBgDom();
+  realBg.root?.classList.add('is-on');
+  setRealBgHint('');
+  realBg.starting = true;
+  const myGen = ++realBg.gen;
+  try {
+    const stream = await openRealBgCameraStream();
+    if (!realBg.active || document.hidden || myGen !== realBg.gen) {
+      try { stream.getTracks().forEach((t) => t.stop()); } catch (e) { /* ignore */ }
+      if (myGen === realBg.gen) realBg.starting = false;
+      return;
+    }
+    realBg.stream = stream;
+    stream.getVideoTracks().forEach((track) => {
+      track.addEventListener('ended', () => {
+        if (realBg.stream !== stream) return;
+        if (realBg.live) captureRealBgFrameToCanvas();
+        if (realBg.video) {
+          realBg.video.classList.add('is-instant');
+          realBg.video.classList.remove('is-live');
+        }
+        stopRealBgStreamOnly();
+      }, { once: true });
+    });
+
+    const video = realBg.video;
+    video.muted = true;
+    video.defaultMuted = true;
+    video.playsInline = true;
+    video.srcObject = stream;
+    /* Prima volta senza foto: mostra subito il <video> prima di play() (su iPadOS/Android WebView
+       un video con opacity:0 può non decodificare alcun frame e restare nero). */
+    if (!realBg.hasStill) {
+      video.classList.add('is-instant', 'is-live');
+      void video.offsetWidth;
+    }
+    try {
+      await video.play();
+    } catch (playErr) {
+      /* Autoplay bloccato: riprova al primo tocco */
+      if (realBg.active && myGen === realBg.gen) {
+        setRealBgHint('Tocca per avviare la fotocamera');
+        bindRealBgGestureUnlock();
+      }
+    }
+    if (!realBg.active || document.hidden || myGen !== realBg.gen) {
+      stopRealBgStreamOnly();
+      return;
+    }
+
+    /* Attendi che il primo fotogramma reale sia decodificato prima di armare il timer foto. */
+    const readyStart = performance.now();
+    await new Promise((resolve) => {
+      const check = () => {
+        if (!realBg.active || myGen !== realBg.gen) { resolve(); return; }
+        if (video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) {
+          resolve();
+          return;
+        }
+        if ((performance.now() - readyStart) > 3500) { resolve(); return; }
+        window.requestAnimationFrame(check);
+      };
+      check();
+    });
+    if (!realBg.active || document.hidden || myGen !== realBg.gen) {
+      stopRealBgStreamOnly();
+      return;
+    }
+
+    await new Promise((r) => window.requestAnimationFrame(() => window.requestAnimationFrame(r)));
+    if (!realBg.active || document.hidden || myGen !== realBg.gen) {
+      stopRealBgStreamOnly();
+      return;
+    }
+
+    realBg.starting = false;
+    realBg.live = true;
+    realBg.liveSince = performance.now();
+    realBg.lastMoveAt = realBg.liveSince;
+    setRealBgHint('');
+    video.classList.toggle('is-instant', !realBg.hasStill);
+    void video.offsetWidth;
+    video.classList.add('is-live');
+    scheduleRealBgSnap();
+  } catch (err) {
+    if (myGen === realBg.gen) {
+      realBg.starting = false;
+      realBg.live = false;
+    }
+    if (realBg.active) {
+      const msg = realBgErrorLabel(err);
+      setRealBgHint(msg);
+      if (!realBg.warnedNoCam && !opts.silent) {
+        realBg.warnedNoCam = true;
+        window.setTimeout(() => {
+          if (realBg.active && !realBg.live && !realBg.hasStill) flash(msg, true);
+        }, 320);
+      }
+    }
+  }
+}
+
+function startRealBgTheme(opts = {}) {
+  ensureRealBgDom();
+  realBg.root?.classList.add('is-on');
+  const alreadyActive = realBg.active;
+  realBg.active = true;
+  if (!alreadyActive) {
+    realBg.warnedNoCam = false;
+    realBg.lastSnapAt = 0;
+    realBg.snapOri = null;
+  }
+  bindRealBgMotionListeners();
+  if (needsIosMotionPermission() && realBg.motionPermState !== 'granted') {
+    bindRealBgGestureUnlock();
+  }
+  if (!realBg.live && !realBg.starting && (!alreadyActive || !realBg.hasStill)) {
+    startRealBgCamera({ reason: 'start', silent: Boolean(opts.silent) });
+  }
+}
+
+function stopRealBgTheme() {
+  realBg.active = false;
+  realBg.gen += 1;
+  unbindRealBgMotionListeners();
+  unbindRealBgGestureUnlock();
+  stopRealBgStreamOnly();
+  realBg.hasStill = false;
+  realBg.lastSnapAt = 0;
+  realBg.warnedNoCam = false;
+  if (realBg.hintBtn) realBg.hintBtn.hidden = true;
+  if (realBg.video) {
+    realBg.video.classList.add('is-instant');
+    realBg.video.classList.remove('is-live');
+  }
+  if (realBg.canvas) {
+    realBg.canvas.classList.remove('is-ready');
+    try {
+      const ctx = realBg.canvas.getContext('2d');
+      if (ctx) ctx.clearRect(0, 0, realBg.canvas.width || 0, realBg.canvas.height || 0);
+    } catch (e) { /* ignore */ }
+  }
+  realBg.root?.classList.remove('is-on');
+}
+
+function pauseRealBgForHidden() {
+  if (!realBg.active) return;
+  if (realBg.live) {
+    captureRealBgFrameToCanvas();
+    if (realBg.video) {
+      realBg.video.classList.add('is-instant');
+      realBg.video.classList.remove('is-live');
+    }
+  }
+  realBg.gen += 1;
+  stopRealBgStreamOnly();
+}
+
+function resumeRealBgFromVisible() {
+  if (!realBg.active || document.hidden) return;
+  bindRealBgMotionListeners();
+  if (!realBg.hasStill && !realBg.live && !realBg.starting) {
+    startRealBgCamera({ reason: 'resume', silent: true });
+  }
+}
+
+function applySceneBg(opts = {}) {
   const theme = BG_THEMES.find((t) => t.id === bgThemeId) || BG_THEMES[0];
-  const has = Boolean(theme?.image);
+  /* Cambiando sfondo, il ghost pre-caldo di Vintage 50 può avere nicchia/misure del vecchio tema: scartalo. */
+  try { discardVintageWarm(); } catch (e) { /* ignore */ }
+  /* Tieni il world SOLO se è ancora vivo ed è dello STESSO tema (mai salone soggiorno sotto un altro sfondo). */
+  const keepWorld = Boolean(
+    themeUsesParked3dBg(theme)
+    && world3dBgAlive()
+    && sceneWorldBgThemeId === theme.id
+  );
+  /* Con keepBg non buttare via lo screenshot/world: l'animazione lo farà a onReady. */
+  if (!keepWorld && !opts.keepBg) {
+    cancelBootParkedSceneWorld();
+    stopWorld3dBg();
+  }
+  const isReal = Boolean(theme?.realCam);
+  const has = Boolean(theme?.image) && !keepWorld && !isReal;
   const fitFs = theme?.fit === 'fullscreen';
   if (!radio) return;
+  radio.classList.toggle('has-real-bg', isReal);
   radio.classList.toggle('has-scene-bg', has);
+  radio.classList.toggle('has-world-3d-bg', keepWorld);
   radio.classList.toggle('is-fit-fullscreen', fitFs);
+  /* Nicchia effettiva: layoutSceneNiche (anche solo nicheMini50 / Vintage / Classic) */
   radio.classList.toggle('is-scene-niche', Boolean(theme?.niche));
-  /* Skin radio (colore/materiale chassis) opzionale per tema */
-  [...radio.classList].forEach((cls) => {
-    if (cls.startsWith('skin-') && cls !== 'skin-vintage50') radio.classList.remove(cls);
-  });
-  if (theme?.skin) radio.classList.add(`skin-${theme.skin}`);
+  syncThemeStateOnRadio(theme, { keepLiveFace: Boolean(keepWorld || opts.keepBg) });
   applyRadioSkin();
-  if (has) {
-    radio.style.setProperty('--scene-bg', `url("${theme.image}")`);
+  if (isReal && !opts.keepBg) {
+    radio.style.removeProperty('--scene-bg');
+    radio.style.removeProperty('--scene-bg-size');
+    radio.style.removeProperty('--scene-bg-pos');
+    try { startRealBgTheme({ silent: Boolean(opts.silent) }); } catch (e) { /* ignore */ }
+  } else if (has && !opts.keepBg) {
+    if (theme.id === 'banco-falegname') {
+      /* Sempre HQ/freeze gameplay con radio: mai banco-falegname-vuoto. */
+      applyFalegGameplayBg();
+      try { warmFalegnameBgMemory(); } catch (e) { /* ignore */ }
+    } else if (theme.approachWorld) {
+      /* Mai la JPG “vuoto/lontana” come gameplay: solo freeze all’arrivo (e radio sempre visibile). */
+      applyStableApproachBridge(theme);
+    } else {
+      radio.style.setProperty('--scene-bg', `url("${theme.image}")`);
+      const saved = readApproach3dPose(theme.id);
+      if (saved?.bgSize) {
+        radio.style.setProperty('--scene-bg-size', saved.bgSize);
+        radio.style.setProperty('--scene-bg-pos', saved.bgPos || 'center');
+      } else {
+        radio.style.removeProperty('--scene-bg-size');
+        radio.style.removeProperty('--scene-bg-pos');
+      }
+    }
     try {
       const bg = new Image();
       bg.decoding = 'sync';
-      bg.src = theme.image;
+      bg.src = theme.id === 'banco-falegname'
+        ? (falegBgMem.hq || falegBgHttp('hq'))
+        : theme.image;
     } catch (e) { /* ignore */ }
-  } else radio.style.removeProperty('--scene-bg');
+  } else if (!has && !opts.keepBg) {
+    radio.style.removeProperty('--scene-bg');
+  }
+  if (theme.id !== 'banco-falegname' && falegBgMem.freezeOn) {
+    clearFalegFreeze();
+  }
   layoutFullscreenFit();
   layoutSceneNiche();
 }
@@ -8566,7 +10846,9 @@ function paintBgThemeList() {
   const list = document.getElementById('bgThemeList');
   if (!list) return;
   list.innerHTML = '';
-  BG_THEMES.forEach((theme, idx) => {
+  let visibleIdx = 0;
+  BG_THEMES.forEach((theme) => {
+    if (!bgThemeAllowedForCurrentSkin(theme.id)) return;
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'bg-theme-item';
@@ -8574,7 +10856,7 @@ function paintBgThemeList() {
     btn.setAttribute('role', 'option');
     if (theme.id === bgThemeId) {
       btn.classList.add('is-active');
-      bgThemeFocus = idx;
+      bgThemeFocus = visibleIdx;
     }
     const thumb = document.createElement('span');
     const thumbExtra = theme.thumbClass ? ` ${theme.thumbClass}` : '';
@@ -8586,7 +10868,14 @@ function paintBgThemeList() {
     name.textContent = theme.name;
     btn.append(thumb, name);
     list.append(btn);
+    visibleIdx += 1;
   });
+  const items = [...list.querySelectorAll('.bg-theme-item')];
+  if (!items.length) return;
+  if (bgThemeFocus < 0 || bgThemeFocus >= items.length) {
+    const active = items.findIndex((el) => el.classList.contains('is-active'));
+    bgThemeFocus = active >= 0 ? active : 0;
+  }
   paintBgThemeFocus();
 }
 
@@ -8600,19 +10889,37 @@ function paintBgThemeFocus() {
 }
 
 function stopSceneApproach(opts = {}) {
+  if (!opts.keepGen) approachGen += 1;
+  approachInFlight = false;
   window.clearTimeout(sceneApproachTimer);
   window.clearTimeout(sceneApproachMidTimer);
   sceneApproachTimer = 0;
   sceneApproachMidTimer = 0;
   try { sceneApproach3dHandle?.stop?.(); } catch (e) { /* ignore */ }
   sceneApproach3dHandle = null;
+  if (opts.killWorldBg) {
+    stopWorld3dBg();
+    clearPoseNicheLock();
+  }
+  /*
+   * keepChassisPin: non sganciare settle/pin e non chiamare applyV50Zoom
+   * (quello micro-spostava la radio a destra PRIMA della carrellata).
+   */
+  if (!opts.keepChassisPin) {
+    clearClassicLive3dFace();
+  }
   radio?.classList.remove('is-scene-approaching', 'is-scene-arriving');
   if (chassis) {
-    chassis.style.transition = '';
-    chassis.style.opacity = '';
-    chassis.style.transform = '';
-    chassis.style.filter = '';
-    try { applyV50Zoom(); } catch (e) { /* ignore */ }
+    chassis.style.transition = 'none';
+    /* Mai lasciare opacity vuota dopo un hide: la radio gameplay spariva. */
+    if (!opts.keepChassisPin) {
+      chassis.style.opacity = opts.keepHidden ? '0' : '1';
+      chassis.style.filter = 'none';
+      try { applyV50Zoom(); } catch (e) { /* ignore */ }
+    } else if (!opts.keepHidden) {
+      chassis.style.opacity = '1';
+      chassis.style.filter = 'none';
+    }
   }
   if (sceneApproachEl) {
     sceneApproachEl.classList.remove('is-run', 'is-mid', 'is-end');
@@ -8640,12 +10947,21 @@ function ensureSceneApproachEl() {
   return root;
 }
 
+function clearChassisApproachPin() {
+  if (!chassis) return;
+  [
+    'position', 'left', 'top', 'right', 'bottom', 'width', 'height',
+    'max-width', 'max-height', 'margin', 'z-index', 'transform', 'transform-origin'
+  ].forEach((k) => chassis.style.removeProperty(k));
+}
+
 function beginSceneApproachHideRadio(inPlace = false) {
   radio.classList.add('is-scene-approaching');
   radio.classList.remove('is-scene-arriving');
   if (chassis) {
     chassis.style.transition = 'none';
-    chassis.style.opacity = '0';
+    /* In modalità TV mantieni opacity minima (0.001) così il decoder <video> resta attivo a 30fps per lo schermo 3D */
+    chassis.style.opacity = (isTvMode() && state.power) ? '0.001' : '0';
     chassis.style.transform = inPlace ? '' : 'translate3d(0, 10%, 0) scale(0.82)';
     chassis.style.filter = inPlace ? 'blur(0.8px) brightness(0.97) saturate(0.96)' : 'blur(3px)';
   }
@@ -8654,44 +10970,254 @@ function beginSceneApproachHideRadio(inPlace = false) {
 function revealOfficialRadioFromApproach(inPlace = false) {
   radio.classList.remove('is-scene-approaching');
   radio.classList.add('is-scene-arriving');
-  if (chassis) {
-    void chassis.offsetWidth;
-    chassis.style.transition = inPlace
-      ? 'opacity 1250ms cubic-bezier(0.32, 0.04, 0.22, 1), filter 1350ms cubic-bezier(0.22, 1, 0.36, 1)'
-      : 'opacity 900ms cubic-bezier(0.22, 1, 0.36, 1), transform 980ms cubic-bezier(0.22, 1, 0.36, 1), filter 720ms ease';
+  if (!chassis) return;
+  clearChassisApproachPin();
+  void chassis.offsetWidth;
+  const falegHq = inPlace && radio.classList.contains('is-falegname-play');
+  chassis.style.transition = inPlace
+    ? (falegHq
+      ? 'opacity 520ms cubic-bezier(0.22, 1, 0.36, 1), filter 700ms ease, contrast 700ms ease'
+      : 'opacity 480ms cubic-bezier(0.22, 1, 0.36, 1), filter 520ms ease')
+    : 'opacity 900ms cubic-bezier(0.22, 1, 0.36, 1), transform 980ms cubic-bezier(0.22, 1, 0.36, 1), filter 720ms ease';
+  if (falegHq) {
+    /* Accenno di miglioramento qualità (gameplay più nitido), niente blur. */
+    chassis.style.filter = 'contrast(0.94) saturate(0.96) brightness(0.98)';
+    chassis.style.opacity = '1';
+    chassis.style.transform = '';
+    requestAnimationFrame(() => {
+      chassis.style.filter = 'contrast(1.04) saturate(1.02) brightness(1)';
+      window.setTimeout(() => {
+        if (chassis) chassis.style.filter = 'none';
+      }, 720);
+    });
+  } else {
     chassis.style.opacity = '1';
     chassis.style.transform = '';
     chassis.style.filter = 'none';
-    try { applyV50Zoom(); } catch (e) { /* ignore */ }
   }
+  try { syncV50PaintSize(); } catch (e) { /* ignore */ }
+  try { applyV50Zoom(); } catch (e) { /* ignore */ }
+  try { scheduleFullscreenFit(); } catch (e) { /* ignore */ }
 }
 
 let approachGen = 0;
 let sceneApproachArmedAt = 0;
+let poseNicheLock = false;
 
-async function playSceneApproach3D(theme, opts = {}) {
-  /* La foto dello sfondo resta visibile. Se il 3D non parte, fallback alle immagini. */
-  const gen = ++approachGen;
-  let ready = false;
-  let settled = false;
+function pinChassisToApproachRect(rect) {
+  if (!radio || !rect || rect.width < 80 || rect.height < 48) return;
+  poseNicheLock = true;
+  radio.classList.add('is-scene-niche');
+  radio.style.setProperty('--niche-left', `${Math.round(rect.left)}px`);
+  radio.style.setProperty('--niche-top', `${Math.round(rect.top)}px`);
+  radio.style.setProperty('--niche-w', `${Math.round(rect.width)}px`);
+  radio.style.setProperty('--niche-h', `${Math.round(rect.height)}px`);
+  /* Approach 3D: non riusare la uiScale delle nicchie scaffale (altro tema = altre misure). */
+  clearClassicNicheUiScale(radio);
+}
+
+function clearPoseNicheLock() {
+  poseNicheLock = false;
+}
+
+function readGameplayFaceState() {
+  const spec = bandSpec();
+  const freq = currentFreq();
+  const tune01 = clamp((freq - spec.min) / (spec.max - spec.min), 0, 1);
+  /* Lettura puramente passiva dei livelli già renderizzati sulle 10 barre dello spettro */
+  const specBars = new Array(10);
+  const specPeaks = new Array(10);
+  for (let i = 0; i < 10; i++) {
+    let lv = 0.04;
+    const tf = fills[i]?.style?.transform || '';
+    const m = /scaleY\(([^)]+)\)/.exec(tf);
+    if (m) {
+      const n = parseFloat(m[1]);
+      if (Number.isFinite(n)) lv = clamp(n, 0, 1);
+    }
+    specBars[i] = lv;
+    specPeaks[i] = clamp(Number(peaks[i]) || lv, 0, 1);
+  }
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2, '0');
+  const mm = String(now.getMinutes()).padStart(2, '0');
+  const ss = String(now.getSeconds()).padStart(2, '0');
+  const colonOn = (now.getSeconds() % 2) === 0;
+  const isVideo = Boolean(supportsVideoSkin() && glass?.classList.contains('is-video') && !videoPanel?.hidden);
+  const videoCorsOk = stationVideo?.dataset?.cors !== '0';
+  const videoEl = isVideo && videoCorsOk && stationVideo && stationVideo.readyState >= 2 && stationVideo.videoWidth > 0 && !stationVideo.paused
+    ? stationVideo : null;
+  const videoPaused = Boolean(isVideo && (state.stopped || videoWell?.classList.contains('is-paused')));
+  const videoNoSignal = Boolean(isVideo && videoWell?.classList.contains('no-signal'));
+  const videoHasSignal = Boolean(isVideo && videoWell?.classList.contains('has-signal'));
+  const crtHudText = isVideo && crtHud && !crtHud.hidden ? String(crtHud.textContent || '').trim() : '';
+  const hasVideo = Boolean(supportsVideoSkin() && btnViewMode?.classList.contains('has-video'));
+  const waLit = Boolean(dialWaIco?.classList.contains('is-lit'));
+  const waCount = dialWaCount && !dialWaCount.hidden ? String(dialWaCount.textContent || '').trim() : '';
+  const alarmArmed = Boolean(alarmSettings?.enabled);
+  const castActive = Boolean(btnCast?.classList.contains('is-lit'));
+  const isLocked = Boolean(radio?.classList.contains('is-locked'));
+  const isNoise = Boolean(radio?.classList.contains('is-noise'));
+  const isOffline = Boolean(radio?.classList.contains('is-offline'));
+  const albumImg = document.getElementById('albumArtImg');
+  const albumWrap = document.getElementById('albumArt');
+  const albumEl = (albumWrap && !albumWrap.hidden && albumImg && albumImg.complete && albumImg.naturalWidth > 0)
+    ? albumImg : null;
+  const albumSrc = (albumWrap && !albumWrap.hidden && albumImg)
+    ? String(albumImg.getAttribute('src') || '').trim() : '';
+  const logoSrc = (stationLogo && !stationLogo.hidden)
+    ? String(stationLogo.getAttribute('src') || stationLogo.dataset?.src || '').trim() : '';
+  const stationGold = Boolean(document.getElementById('stationName')?.classList.contains('is-gold'));
+  const sig01 = clamp(sMeterSmooth, 0, 1);
+  return {
+    power: Boolean(state.power),
+    stopped: Boolean(state.stopped),
+    tuneDeg: tuneAngle(),
+    tune01,
+    signal01: sig01,
+    signalDeg: -45.8 + sig01 * 91.6,
+    volDeg: -150 + (state.volume / 10) * 300,
+    volume01: clamp((Number(state.volume) || 0) / 10, 0, 1),
+    tone01: clamp(Number(mini50Tone) || 0, 0, 1),
+    chDownPressed: Boolean(btnChDown?.closest?.('.key-well')?.classList?.contains('is-ch-flash') || btnChDown?.closest?.('.key-well')?.classList?.contains('is-pressed')),
+    chUpPressed: Boolean(btnChUp?.closest?.('.key-well')?.classList?.contains('is-ch-flash') || btnChUp?.closest?.('.key-well')?.classList?.contains('is-pressed')),
+    am: state.band === 'am',
+    freqFm: String(document.getElementById('freqFm')?.textContent || '').trim(),
+    freqAm: String(document.getElementById('freqAm')?.textContent || '').trim(),
+    stereo: Boolean(state.stereo),
+    locked: isLocked,
+    noise: isNoise,
+    offline: isOffline,
+    manual: !state.auto,
+    preset: Boolean(document.getElementById('btnPreset')?.classList.contains('is-down')),
+    stationName: String(document.getElementById('nameSegA')?.textContent || '').trim(),
+    stationGold,
+    stationLogoSrc: logoSrc,
+    artist: String(document.getElementById('artistSegA')?.textContent || '').trim(),
+    track: String(document.getElementById('trackSegA')?.textContent || '').trim(),
+    albumEl,
+    albumSrc,
+    modeTag: String(modeTag?.textContent || (isVideo ? 'TV' : 'RADIO')).trim(),
+    wxCity: String(document.getElementById('wxCity')?.textContent || '').trim(),
+    wxCond: String(document.getElementById('wxCond')?.textContent || '').trim(),
+    wxDate: String(document.getElementById('wxDate')?.textContent || '').trim(),
+    wxSvg: String(document.getElementById('wxGlyph')?.innerHTML || ''),
+    wxHidden: Boolean(document.getElementById('localeWx')?.hidden),
+    waLit,
+    waCount,
+    alarmArmed,
+    castActive,
+    isVideo,
+    hasVideo,
+    videoEl,
+    videoPaused,
+    videoNoSignal,
+    videoHasSignal,
+    crtHudText,
+    specBars,
+    specPeaks,
+    clockTheme: String(clockThemeId || 'casio'),
+    clockDigits: `${hh}${mm}`,
+    clockSecs: ss,
+    clockMs: now.getMilliseconds(),
+    clockColon: colonOn,
+    clockDate: String(document.getElementById('digitalClockDate')?.textContent || '').trim(),
+    clockCity: String(document.getElementById('digitalClockCity')?.textContent || '').trim(),
+    clockTemp: String(document.getElementById('digitalTemp')?.textContent || '').trim(),
+    coronaDate: String(document.getElementById('coronaClockDate')?.textContent || '').trim(),
+    clockTint: String(radioClockSlot?.dataset?.clockTint || 'cyan')
+  };
+}
+
+function approachModelForTheme(theme, opts = {}) {
+  if (!theme) return '';
+  if (radioSkinId === 'mini50' && theme.approachModelMini50) {
+    return theme.approachModelMini50;
+  }
+  if (radioSkinId !== 'vintage50' && theme.approachModelClassic) {
+    return theme.approachModelClassic;
+  }
   const nativeApp = Boolean(window.Capacitor?.isNativePlatform?.());
   const usingFull = !opts.forceLite && nativeApp && theme.approachModelFull
     && theme.approachModelFull !== theme.approachModel;
-  const modelPath = usingFull ? theme.approachModelFull : theme.approachModel;
-  const finish = () => {
+  return usingFull ? theme.approachModelFull : (theme.approachModel || '');
+}
+
+function yieldToPaint() {
+  return new Promise((resolve) => {
+    window.requestAnimationFrame(() => resolve());
+  });
+}
+
+async function playSceneApproach3D(theme, opts = {}) {
+  /* Salotto 3D: niente JPG dietro. Non toccare tema/sfondo/layout correnti prima di onReady! */
+  cancelBootParkedSceneWorld();
+  const gen = ++approachGen;
+  approachInFlight = true;
+  let ready = false;
+  let settled = false;
+  if (theme.id === 'banco-falegname') {
+    try { await warmFalegnameBgMemory(); } catch (e) { /* ignore */ }
+    if (gen !== approachGen) return;
+  }
+  const nativeApp = Boolean(window.Capacitor?.isNativePlatform?.());
+  const usingFull = radioSkinId === 'vintage50' && !opts.forceLite && nativeApp && theme.approachModelFull
+    && theme.approachModelFull !== theme.approachModel;
+  const modelPath = approachModelForTheme(theme, opts);
+  const hasWorld = Boolean(theme.approachWorld);
+  const useLiveDomFace = skinSupportsLive3dFace(theme);
+  /* Tema e radio attuali restano completamente fermi e intatti finché il 3D non è pronto a onReady. */
+  await yieldToPaint();
+  if (gen !== approachGen) return;
+  const finish = (info = null) => {
     if (settled || gen !== approachGen) return;
     settled = true;
+    approachInFlight = false;
     window.clearTimeout(giveUp);
+    if (!theme?.niche) clearSceneNicheState(radio);
+    if (info?.parked && sceneApproach3dHandle) {
+      parkWorld3dBgHandle(sceneApproach3dHandle, theme.id);
+      sceneApproach3dHandle = null;
+      radio?.classList.add('has-world-3d-bg');
+      radio?.classList.remove('has-scene-bg', 'is-scene-approaching', 'is-scene-arriving');
+      radio?.style.removeProperty('--scene-bg');
+      /* Congela la posizione attuale senza tenere is-live-3d-face (evita alto-sinistra). */
+      if (useLiveDomFace) settleClassicFaceAfterApproach();
+      else clearClassicLive3dFace();
+      if (chassis) {
+        chassis.style.transition = 'none';
+        chassis.style.opacity = '1';
+        chassis.style.filter = 'none';
+      }
+      if (hasWorld) {
+        const parkedHandle = sceneWorldBgHandle;
+        window.setTimeout(() => {
+          if (sceneWorldBgHandle !== parkedHandle || bgThemeId !== theme.id) return;
+          try { captureWorldParkFreeze(parkedHandle); } catch (e) { /* ignore */ }
+        }, 150);
+      }
+      try { opts.onComplete?.(); } catch (e) { /* ignore */ }
+      return;
+    }
+    clearClassicLive3dFace();
+    if (chassis) {
+      chassis.style.transition = 'none';
+      chassis.style.opacity = '1';
+      chassis.style.filter = 'none';
+    }
+    radio?.classList.remove('is-scene-approaching', 'is-scene-arriving');
     try { sceneApproach3dHandle?.stop?.(); } catch (e) { /* ignore */ }
     sceneApproach3dHandle = null;
-    stopSceneApproach();
-    radio?.classList.remove('is-scene-arriving');
+    stopSceneApproach({ keepGen: true });
+    try { applyV50Zoom(); } catch (e) { /* ignore */ }
     try { opts.onComplete?.(); } catch (e) { /* ignore */ }
   };
-  const failToPhotos = () => {
+  const failToStableGameplay = () => {
     if (settled || gen !== approachGen) return;
+    clearClassicLive3dFace();
     if (!ready && usingFull) {
       settled = true;
+      approachInFlight = false;
       window.clearTimeout(giveUp);
       try { sceneApproach3dHandle?.stop?.(); } catch (e) { /* ignore */ }
       sceneApproach3dHandle = null;
@@ -8700,60 +11226,155 @@ async function playSceneApproach3D(theme, opts = {}) {
     }
     if (ready || settled) return;
     settled = true;
+    approachInFlight = false;
     window.clearTimeout(giveUp);
     try { sceneApproach3dHandle?.stop?.(); } catch (e) { /* ignore */ }
     sceneApproach3dHandle = null;
-    stopSceneApproach({ keepDom: false });
-    playSceneApproachPhotos(theme, opts);
+    stopSceneApproach({ keepDom: false, keepGen: true });
+    syncThemeStateOnRadio(theme, { keepLiveFace: false });
+    revealBootWorldChassis();
+    /* Mai fallback alle JPG “vuoto” senza radio: vai subito al gameplay stabile. */
+    applyStableApproachBridge(theme);
+    if (theme.approachWorld) {
+      try { bootParkedSceneWorld({ keepChassisVisible: true }); } catch (e) { /* ignore */ }
+    }
+    try { opts.onComplete?.(); } catch (e) { /* ignore */ }
   };
-  radio?.classList.add('is-scene-approaching');
+  const failToPhotos = failToStableGameplay;
   const giveUp = window.setTimeout(() => {
     failToPhotos();
   }, usingFull ? 45000 : 20000);
   try {
     const mod = await import(`./scene-approach-3d.js?v=${APP_VERSION}`);
-    if (settled || ready) return;
+    if (gen !== approachGen || settled || ready) return;
     const v = `?v=${APP_VERSION}`;
-    sceneApproach3dHandle = mod.playApproach3D({
+    const handle = mod.playApproach3D({
       modelUrl: `${modelPath}${v}`,
       worldUrl: theme.approachWorld ? `${theme.approachWorld}${v}` : '',
       roomEmptyUrl: theme.approachRoomEmpty ? `${theme.approachRoomEmpty}${v}` : '',
+      roomHqUrl: theme.id === 'banco-falegname' ? falegBgUrl('hq') : '',
+      roomDetailUrl: theme.id === 'banco-falegname' ? falegBgUrl('detail') : '',
       roomWallUrl: theme.approachRoomWall ? `${theme.approachRoomWall}${v}` : '',
       targetEl: chassis,
-      durationMs: 6200,
+      durationMs: 5200,
+      pose: theme.id === 'banco-falegname' ? null : readApproach3dPose(theme.id),
       preset: theme.approachPreset || 'soggiorno',
       photoAspect: theme.approachPhotoAspect || 0,
-      getFace: () => ({
-        power: Boolean(state.power),
-        stopped: Boolean(state.stopped),
-        tuneDeg: tuneAngle(),
-        tune01: (() => {
-          const spec = bandSpec();
-          return clamp((currentFreq() - spec.min) / (spec.max - spec.min), 0, 1);
-        })(),
-        signalDeg: -45.8 + clamp(sMeterSmooth, 0, 1) * 91.6,
-        volDeg: -150 + (state.volume / 10) * 300,
-        am: state.band === 'am',
-        stereo: Boolean(state.stereo),
-        manual: !state.auto,
-        preset: Boolean(document.getElementById('btnPreset')?.classList.contains('is-down'))
-      }),
+      getFace: readGameplayFaceState,
+      liveDomFace: useLiveDomFace,
+      onFaceQuad: useLiveDomFace ? (q) => {
+        if (gen !== approachGen || settled) return;
+        applyClassicLive3dQuad(q);
+      } : null,
       onReady: () => {
+        if (gen !== approachGen || settled) {
+          try { handle?.stop?.(); } catch (e) { /* ignore */ }
+          return;
+        }
         ready = true;
         window.clearTimeout(giveUp);
-        beginSceneApproachHideRadio(true);
+        const prevWorld = sceneWorldBgHandle;
+        /* Passaggio ATOMICO dal tema precedente all'animazione 3D già renderizzata:
+           prima di questo istante il vecchio tema non è stato alterato, ora si accende il 3D pulito. */
+        if (theme.preferSkin && theme.preferSkin !== radioSkinId) {
+          try { selectRadioSkin(theme.preferSkin, { silent: true, keepSettings: true, light: true }); } catch (e) { /* ignore */ }
+        }
+        syncThemeStateOnRadio(theme, { keepLiveFace: true });
+        if (!theme?.niche) clearSceneNicheState(radio);
+        radio?.classList.remove('is-fit-fullscreen', 'is-boot-world-pending');
+        radio?.classList.add('is-scene-approaching');
+        if (useLiveDomFace) {
+          /* Sgancio pin/nicchia + misura naturale + recalibrate + quad live nello stesso tick. */
+          try {
+            clearClassicLive3dFace();
+            void chassis?.offsetWidth;
+            classicLive3dRef = measureClassicLive3dRef();
+            handle?.recalibrate?.();
+          } catch (e) { /* ignore */ }
+          const q = handle?.getFaceScreenQuad?.();
+          if (q) applyClassicLive3dQuad({ ...q, parked: false });
+          if ((hasWorld || theme.id === 'banco-falegname') && radio) {
+            radio.classList.add('has-world-3d-bg');
+            radio.classList.remove('has-scene-bg');
+            radio.style.removeProperty('--scene-bg');
+          }
+          /* Vecchio canvas solo al frame dopo: il nuovo approach è già a schermo. */
+          window.requestAnimationFrame(() => {
+            if (prevWorld && prevWorld !== sceneApproach3dHandle && prevWorld !== handle) {
+              try { prevWorld.stop?.(); } catch (e) { /* ignore */ }
+            }
+            if (sceneWorldBgHandle === prevWorld) parkWorld3dBgHandle(null, '');
+          });
+        } else {
+          beginSceneApproachHideRadio(true);
+          if ((hasWorld || theme.id === 'banco-falegname') && radio) {
+            radio.classList.add('has-world-3d-bg');
+            radio.classList.remove('has-scene-bg');
+            radio.style.removeProperty('--scene-bg');
+          }
+          window.requestAnimationFrame(() => {
+            if (prevWorld && prevWorld !== sceneApproach3dHandle && prevWorld !== handle) {
+              try { prevWorld.stop?.(); } catch (e) { /* ignore */ }
+            }
+            if (sceneWorldBgHandle === prevWorld) parkWorld3dBgHandle(null, '');
+          });
+        }
       },
-      onArrive: () => {
+      onArrive: async (info) => {
+        if (gen !== approachGen || settled) return;
+        /* Falegname live: tieni ancora il quad fino a onDone/finish (handoff CSS lì, atomico). */
+        if (info?.liveDomFace && info?.parked && !hasWorld) {
+          if (info?.freezeFrame) {
+            try { writeFalegFreezeSaved(info.freezeFrame); } catch (e) { /* ignore */ }
+          }
+          radio?.classList.remove('is-scene-approaching');
+          radio?.classList.add('is-scene-arriving');
+          return;
+        }
+        /* Falegname non-live: prima HQ in RAM + framing, poi rivela (niente ricarica ritaglio). */
+        if (!hasWorld && theme.id === 'banco-falegname' && info?.freezeFrame) {
+          try { await applyFalegFreezeFrame(info.freezeFrame); } catch (e) { /* ignore */ }
+        }
+        if (gen !== approachGen || settled) return;
+        if (info?.liveDomFace && hasWorld) {
+          radio?.classList.remove('is-scene-approaching');
+          radio?.classList.add('is-scene-arriving');
+          return;
+        }
+        if (useLiveDomFace) clearClassicLive3dFace();
         revealOfficialRadioFromApproach(true);
       },
-      onDone: () => {
-        finish();
+      onDone: (info) => {
+        if (gen !== approachGen) {
+          try { handle?.stop?.(); } catch (e) { /* ignore */ }
+          return;
+        }
+        finish(info || null);
       },
       onFail: () => {
+        if (gen !== approachGen) {
+          try { handle?.stop?.(); } catch (e) { /* ignore */ }
+          return;
+        }
+        /* WebGL perso a schermo off / standby: non lasciare marrone trasparente */
+        if (radio?.classList.contains('has-world-3d-bg') || sceneWorldBgHandle) {
+          approachInFlight = false;
+          stopWorld3dBg({ keepLiveFace: true });
+          sceneApproach3dHandle = null;
+          try { ensureSceneBgAfterResume(); } catch (e) {
+            try { applyStableApproachBridge(theme); } catch (err) { /* ignore */ }
+          }
+          return;
+        }
         if (ready) finish();
         else failToPhotos();
       }
     });
+    if (gen !== approachGen || settled) {
+      try { handle?.stop?.(); } catch (e) { /* ignore */ }
+      return;
+    }
+    sceneApproach3dHandle = handle;
   } catch (e) {
     failToPhotos();
   }
@@ -8799,42 +11420,89 @@ function playSceneApproachPhotos(theme, opts = {}) {
 
 function playSceneApproach(theme, opts = {}) {
   if (!radio || !theme?.approach) return;
-  stopSceneApproach({ keepDom: true });
+  clearPoseNicheLock();
   sceneApproachArmedAt = performance.now();
-  /* Segna subito la carrellata, prima del download del modello:
-     il loop del signal altrimenti la spegne e resta solo un lampo. */
-  radio.classList.add('is-scene-approaching');
+  /* Chiudi settings senza toccare il layout corrente prima che parta il 3D. */
+  try {
+    if (isMonitorSettingsOpen()) openMonitorSettings(false);
+  } catch (e) { /* ignore */ }
 
-  if (theme.preferSkin && theme.preferSkin !== radioSkinId) {
-    try { selectRadioSkin(theme.preferSkin, { silent: true, keepSettings: true }); } catch (e) { /* ignore */ }
-  }
-  try { openMonitorSettings(false); } catch (e) { /* ignore */ }
-
+  /* Animazione 3D: NON cambiare tema, sfondo, nicchia o visibilità radio prima che il 3D
+     abbia renderizzato il 1° frame (onReady). Così parte direttamente l'animazione per com'è! */
   if (theme.approach3d && theme.approachModel) {
+    window.clearTimeout(sceneApproachTimer);
+    window.clearTimeout(sceneApproachMidTimer);
+    sceneApproachTimer = 0;
+    sceneApproachMidTimer = 0;
+    try { sceneApproach3dHandle?.stop?.(); } catch (e) { /* ignore */ }
+    sceneApproach3dHandle = null;
     playSceneApproach3D(theme, opts);
     return;
   }
-  playSceneApproachPhotos(theme, opts);
+
+  /* Senza 3D: niente carrellata su JPG vuote — vai al gameplay stabile con radio. */
+  syncThemeStateOnRadio(theme, { keepLiveFace: false });
+  stopSceneApproach({ keepDom: false, keepHidden: false, keepChassisPin: false });
+  if (theme.preferSkin && theme.preferSkin !== radioSkinId) {
+    try { selectRadioSkin(theme.preferSkin, { silent: true, keepSettings: true }); } catch (e) { /* ignore */ }
+  }
+  revealBootWorldChassis();
+  applyStableApproachBridge(theme);
+  if (theme.approachWorld) {
+    try { bootParkedSceneWorld({ keepChassisVisible: true }); } catch (e) { /* ignore */ }
+  }
+  try { opts.onComplete?.(); } catch (e) { /* ignore */ }
 }
 
-function selectBgTheme(id) {
-  const next = BG_THEMES.some((t) => t.id === id) ? id : '';
+function selectBgTheme(id, opts = {}) {
+  clearPoseNicheLock();
+  /* Cambio manuale di tema: interrompi eventuale carosello automatico in corso senza riportare alla home. */
+  if (bgAnimCarouselRunning || bgAnimCarouselTimer || bgAnimApproachFinish) {
+    bgAnimCarouselHomeId = null;
+    try { abortBgAnimCarousel(); } catch (e) { /* ignore */ }
+  }
+  const next = resolveBgThemeIdForSkin(id);
   const theme = BG_THEMES.find((t) => t.id === next);
+  const skipApproach = Boolean(opts.skipApproach);
   bgThemeId = next;
   persistBgThemeId();
-  if (!theme?.approach) stopSceneApproach();
-  applySceneBg();
+  try { discardVintageWarm(); } catch (e) { /* ignore */ }
+  if (!theme?.approach || skipApproach) {
+    cancelBootParkedSceneWorld();
+    /* Skip-approach (swipe temi): SEMPRE spegni il world precedente.
+       Altrimenti il salone 3D vuoto di soggiorno resta a schermo sotto banco/scaffali. */
+    stopSceneApproach({ killWorldBg: true });
+    applySceneBg();
+    paintBgThemeList();
+    scheduleRemoteState();
+    if (!opts.silent) flash(next ? (theme?.name || 'SFONDO') : 'SFONDO OFF', true);
+    syncBgAnimationSchedule({ reset: true });
+    if (theme?.approach && skipApproach) {
+      try { preloadApproach3DAssets(); } catch (e) { /* ignore */ }
+      if (theme.approachWorld) {
+        try { bootParkedSceneWorld({ keepChassisVisible: true }); } catch (e) { /* ignore */ }
+      } else if (theme.id === 'banco-falegname') {
+        try { applyFalegGameplayBg(); } catch (e) { /* ignore */ }
+      }
+    }
+    return;
+  }
+  /* Tema con animazione: NON cambiare visivamente il tema prima che parta il 3D (onReady)! */
   paintBgThemeList();
   scheduleRemoteState();
-  flash(next ? (theme?.name || 'SFONDO') : 'SFONDO OFF', true);
+  if (!opts.silent) flash(next ? (theme?.name || 'SFONDO') : 'SFONDO OFF', true);
   syncBgAnimationSchedule({ reset: true });
-  if (theme?.approach) playSceneApproach(theme);
+  if (theme.approachWorld || theme.approachModel) {
+    try { preloadApproach3DAssets(); } catch (e) { /* ignore */ }
+  }
+  playSceneApproach(theme);
 }
 
 let approach3dPreloaded = false;
 function preloadApproach3DAssets() {
   if (approach3dPreloaded) return;
   approach3dPreloaded = true;
+  try { warmFalegnameBgMemory(); } catch (e) { /* ignore */ }
   const themes = BG_THEMES.filter((t) => t.approach3d && t.approachModel);
   if (!themes.length) return;
   const v = `?v=${APP_VERSION}`;
@@ -8844,18 +11512,29 @@ function preloadApproach3DAssets() {
       if (u) urls.add(u);
     });
   });
+  urls.add('/img/bg/banco-falegname-hq.jpg');
+  urls.add('/img/bg/banco-falegname-detail-hd.jpg');
   urls.forEach((u) => {
     try { fetch(`${u}${v}`, { credentials: 'same-origin' }).catch(() => {}); } catch (e) { /* ignore */ }
   });
   import(`./scene-approach-3d.js?v=${APP_VERSION}`)
     .then((m) => {
       const nativeApp = Boolean(window.Capacitor?.isNativePlatform?.());
-      const models = new Set(themes.map((t) => (nativeApp && t.approachModelFull) || t.approachModel).filter(Boolean));
+      const models = new Set();
+      themes.forEach((t) => {
+        const curModel = approachModelForTheme(t);
+        if (curModel) models.add(curModel);
+        const v50Model = (nativeApp && t.approachModelFull) || t.approachModel;
+        if (v50Model) models.add(v50Model);
+        if (t.approachModelClassic) models.add(t.approachModelClassic);
+        if (t.approachModelMini50) models.add(t.approachModelMini50);
+        /* Soggiorno: precache anche la stanza, altrimenti resta fermo in attesa del GLB. */
+        if (t.approachWorld) models.add(t.approachWorld);
+      });
       models.forEach((u) => m.preloadModel3D?.(`${u}${v}`));
     })
     .catch(() => {});
 }
-/* Il modello 3D (15MB) non si scarica all'avvio: rubava la rete allo sfondo. */
 
 function openBgPane(on, opts = {}) {
   const pane = document.getElementById('monitorBgPane');
@@ -8965,7 +11644,7 @@ function syncV50PaintSize() {
 }
 
 function applyV50Zoom() {
-  if (!chassis) return;
+  if (!chassis || classicLive3dActive) return;
   if (!v50EditOn || radioSkinId !== 'vintage50') {
     chassis.style.transform = '';
     return;
@@ -9241,27 +11920,73 @@ setFaceEditMode(false);
 if (btnFaceEdit) btnFaceEdit.hidden = true;
 if (v50EditBar) v50EditBar.hidden = true;
 
-function applyRadioSkin() {
+/** Allinea subito facciata/metalli del chassis live alla skin (niente frame sbagliato sotto il ghost). */
+function applyLiveChassisFace(skinId = radioSkinId) {
+  if (!chassis) return;
+  const metalBits = chassis.querySelectorAll('.metal, .sheen, .vignette, .bezel-lip, .speaker-grille');
+  if (skinId === 'mini50') {
+    chassis.style.setProperty('background-color', 'transparent', 'important');
+    chassis.style.setProperty('background-image', 'url("/img/skins/mini50-face.webp?v=488")', 'important');
+    chassis.style.setProperty('background-size', '100% 100%', 'important');
+    chassis.style.setProperty('background-position', 'center', 'important');
+    chassis.style.setProperty('background-repeat', 'no-repeat', 'important');
+    metalBits.forEach((el) => el.style.setProperty('display', 'none', 'important'));
+  } else if (skinId === 'vintage50') {
+    chassis.style.setProperty('background-color', '#140e0a', 'important');
+    chassis.style.setProperty('background-image', `url("${V50_FACE_SLIDE_URL}")`, 'important');
+    chassis.style.setProperty('background-size', '100% 100%', 'important');
+    chassis.style.setProperty('background-position', 'center', 'important');
+    chassis.style.setProperty('background-repeat', 'no-repeat', 'important');
+    metalBits.forEach((el) => el.style.setProperty('display', 'none', 'important'));
+  } else {
+    chassis.style.removeProperty('background-color');
+    chassis.style.removeProperty('background-image');
+    chassis.style.removeProperty('background-size');
+    chassis.style.removeProperty('background-position');
+    chassis.style.removeProperty('background-repeat');
+    metalBits.forEach((el) => el.style.removeProperty('display'));
+  }
+}
+
+function applyRadioSkin(opts = {}) {
   try {
     if (!radio) return;
+    const light = Boolean(opts.light);
     radio.classList.remove('skin-newvintage50');
     const v50 = radioSkinId === 'vintage50';
+    const m50 = radioSkinId === 'mini50';
     radio.classList.toggle('skin-vintage50', v50);
+    radio.classList.toggle('skin-mini50', m50);
+    try { applyLiveChassisFace(radioSkinId); } catch (e) { /* ignore */ }
+    if ((v50 || m50) && state.viewMode === 'video') {
+      try { if (panelZoomMode === 'tv') setPanelZoom(''); } catch (e) { /* ignore */ }
+      try { toggleViewMode({ silent: true, restoreSettings: false }); } catch (e) { /* ignore */ }
+    }
     if (btnFaceEdit) btnFaceEdit.hidden = !V50_FACE_EDIT_ENABLED || !v50;
-    setFaceEditMode(false);
-    if (v50 && V50_FACE_EDIT_ENABLED) syncV50PaintSize();
+    if (!light) setFaceEditMode(false);
+    if (v50 && V50_FACE_EDIT_ENABLED && !light) syncV50PaintSize();
+    /* Baia sempre allineata alla skin; in light non si tocca il resto del layout scena. */
+    try { applyV50SettingsBayRect(); } catch (e) { /* ignore */ }
     if (v50) {
-      v50OdoPrev = '';
+      try { buildV50OdoAssets(); } catch (e) { /* ignore */ }
       paintV50Odo(new Date(), true);
     }
     setNeedlePosition(needlePctForBand(state.band), { animate: false });
     setTuneRotation(tuneAngle(), { animate: false });
+    paintVolume({ animate: false });
+    paintMini50Tone();
+    paintModes();
+    paintTuneIndicated();
     if (v50LampFm) v50LampFm.classList.toggle('is-lit', state.power && state.band === 'fm');
     if (v50LampAm) v50LampAm.classList.toggle('is-lit', state.power && state.band === 'am');
     paintV50DialWx();
-    try { layoutSceneNiche(); } catch (e) { /* ignore */ }
-    try { applyV50SettingsBayRect(); } catch (e) { /* ignore */ }
-    try { syncDisplayEditUi(); } catch (e) { /* ignore */ }
+    applySMeterNeedles(sMeterSmooth);
+    try { paintStereoPilot(); } catch (e) { /* ignore */ }
+    if (!light) {
+      try { layoutFullscreenFit(); } catch (e) { /* ignore */ }
+      try { layoutSceneNiche(); } catch (e) { /* ignore */ }
+      try { syncDisplayEditUi(); } catch (e) { /* ignore */ }
+    }
   } catch (e) { /* ignore */ }
 }
 
@@ -9274,28 +11999,96 @@ function paintRadioSkinList() {
 }
 
 function selectRadioSkin(id, opts = {}) {
-  radioSkinId = id === 'vintage50' ? 'vintage50' : '';
+  /* Se un commit precedente era ancora nei 2 frame finali, chiudilo prima */
+  if (!opts.light) flushPendingSkinCommit();
+  /* Congela tutte le transizioni dei tasti/levette durante lo switch (anche da menu Impostazioni) */
+  const managedCommit = Boolean(radio?.classList.contains('is-skin-commit'));
+  if (!managedCommit && radio) radio.classList.add('is-skin-commit');
+  radioSkinId = RADIO_SKIN_IDS.has(id) ? id : '';
   try { localStorage.setItem(RADIO_SKIN_KEY, radioSkinId); } catch (e) { /* ignore */ }
-  applyRadioSkin();
+  /* Cambiando radio, sgancia l’eventuale proiezione/pin live 3D della skin precedente */
+  if (classicLive3dActive || classicFaceSettled) {
+    clearClassicLive3dFace();
+  }
+  /* Su soggiorno/falegname: radio DOM sempre visibile sopra il world (mai stanza vuota). */
+  revealBootWorldChassis();
+  /* Gameplay soggiorno: modello 3D sempre spento (mai sottofondo durante/dopo lo switch). */
+  if (!radio?.classList.contains('is-skin-sliding')) {
+    setParkedWorldModelVisible(false);
+  }
+  /* Il video è esclusivo della Classic 70/80: passando ad altre radio torna subito al segnale radio normale */
+  if (!supportsVideoSkin() && state.viewMode === 'video') {
+    try { if (panelZoomMode === 'tv') setPanelZoom(''); } catch (e) { /* ignore */ }
+    try { toggleViewMode({ silent: true, restoreSettings: false }); } catch (e) { /* ignore */ }
+  }
+  applyRadioSkin({ light: Boolean(opts.light) });
+  if (!managedCommit && radio) {
+    void chassis?.offsetWidth;
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        if (!skinSlide) radio?.classList.remove('is-skin-commit');
+      });
+    });
+  }
   paintRadioSkinList();
-  if (!opts.silent) flash(radioSkinId === 'vintage50' ? 'VINTAGE 50' : 'CLASSIC 70/80', true);
+  /* Mini 50: salta subito gli sfondi non adatti (schermo intero / laccata / acciaio). */
+  if (!opts.skipBgCompat) {
+    try { ensureBgThemeCompatibleWithSkin({ silent: true }); } catch (e) { /* ignore */ }
+  } else {
+    try { paintBgThemeList(); } catch (e) { /* ignore */ }
+  }
+  const label = radioSkinId === 'vintage50'
+    ? 'VINTAGE 50'
+    : (radioSkinId === 'mini50' ? 'MINI RADIO 50' : 'CLASSIC 70/80');
+  if (!opts.silent) flash(label, true);
   if (!opts.keepSettings) {
     try { openMonitorSettings(false); } catch (e) { /* ignore */ }
   }
-  try { syncDisplayEditUi(); } catch (e) { /* ignore */ }
-  try { syncAnimationUi(); } catch (e) { /* ignore */ }
-  try { syncBgAnimationSchedule(); } catch (e) { /* ignore */ }
+  if (!opts.light) {
+    try { syncDisplayEditUi(); } catch (e) { /* ignore */ }
+    try { syncEdit3dUi(); } catch (e) { /* ignore */ }
+    try { syncAnimationUi(); } catch (e) { /* ignore */ }
+    try { syncBgAnimationSchedule(); } catch (e) { /* ignore */ }
+  }
   scheduleRemoteState();
 }
 
 /* ——— Swipe bordo: carosello radio fluido (preload immagini, niente gemello caldo) ——— */
-const RADIO_SKIN_ORDER = ['', 'vintage50'];
+const RADIO_SKIN_ORDER = ['', 'vintage50', 'mini50'];
 const SKIN_SLIDE_EDGE = 44;
-const SKIN_SLIDE_COMMIT = 78;
-const SKIN_SLIDE_MS = 420;
+const SKIN_SLIDE_COMMIT = 72;
+const SKIN_SLIDE_MS = 340;
+/* Solo scaffali: la radio uscente fa più strada e più in fretta (niente “si ferma e poi sparisce”). */
+const SKIN_SLIDE_WIDE_EXIT_THEMES = new Set(['scaffale-panoramico', 'scaffale-legno-noce']);
+
+function skinSlideUsesWideExit() {
+  return SKIN_SLIDE_WIDE_EXIT_THEMES.has(String(bgThemeId || ''));
+}
 let skinSlide = null;
+let pendingSkinCommitCleanup = null;
+
+function flushPendingSkinCommit() {
+  const fn = pendingSkinCommitCleanup;
+  pendingSkinCommitCleanup = null;
+  if (typeof fn === 'function') {
+    try { fn(); } catch (e) { /* ignore */ }
+  }
+}
 
 const RADIO_SKIN_PRELOAD_URLS = [
+  '/img/skins/mini50-face.webp?v=488',
+  '/img/skins/mini50-vol-spin.png?v=488',
+  '/img/skins/mini50-tune-spin.png?v=488',
+  '/img/skins/mini50-tone-spin.png?v=488',
+  '/img/skins/mini50-tone-thumb.png?v=488',
+  '/img/skins/mini50-mono-lever.png?v=488',
+  '/img/skins/mini50-btn-power.png?v=488',
+  '/img/skins/mini50-btn-pause.png?v=488',
+  '/img/skins/mini50-btn-fm.png?v=488',
+  '/img/skins/mini50-btn-am.png?v=488',
+  '/img/skins/mini50-btn-chdown.png?v=488',
+  '/img/skins/mini50-btn-chup.png?v=488',
+  '/img/skins/mini50-btn-cast.png?v=488',
   '/img/skins/vintage-50-face.jpg?v=270',
   '/img/skins/vintage-50-face.jpg',
   '/img/skins/vintage-50-speaker.jpg',
@@ -9329,8 +12122,9 @@ const RADIO_SKIN_PRELOAD_URLS = [
   '/img/skins/v50-lit-moon.png?v=265',
   '/img/skins/v50-lit-cloud.png?v=265',
   '/img/skins/v50-lit-rain.png?v=265',
-  '/img/skins/classic-7080-thumb.jpg',
-  '/img/skins/vintage-50-thumb.jpg'
+  `/img/skins/classic-7080-thumb.jpg?v=${APP_VERSION}`,
+  `/img/skins/vintage-50-thumb.jpg?v=${APP_VERSION}`,
+  `/img/skins/mini50-thumb.jpg?v=${APP_VERSION}`
 ];
 
 function neighborRadioSkin(dir) {
@@ -9341,14 +12135,18 @@ function neighborRadioSkin(dir) {
   return RADIO_SKIN_ORDER[(i + step + n * 8) % n];
 }
 
-function skinSlideBlocked() {
+function skinSlideBlocked(opts = {}) {
   if (!radio || !chassis) return true;
   if (skinSlide?.busy) return true;
   if (typeof v50EditOn !== 'undefined' && v50EditOn) return true;
   if (radio.classList.contains('is-face-edit')) return true;
+  if (edit3dOn || radio.classList.contains('is-edit-3d')) return true;
   if (radio.classList.contains('is-panel-zooming') || radio.classList.contains('is-tv-zoom')) return true;
-  if (document.getElementById('monitorSettings')?.classList.contains('is-finger-drag')) return true;
-  if (document.getElementById('monitorSettings')?.classList.contains('is-finger-snap')) return true;
+  /* Con swipe dal bordo display: non bloccare per finger-drag impostazioni (si può cambiare radio a menu aperto). */
+  if (!opts.allowWithSettings) {
+    if (document.getElementById('monitorSettings')?.classList.contains('is-finger-drag')) return true;
+    if (document.getElementById('monitorSettings')?.classList.contains('is-finger-snap')) return true;
+  }
   const mc = document.getElementById('monitorCast');
   if (mc && !mc.classList.contains('is-hidden')) return true;
   return false;
@@ -9415,6 +12213,255 @@ function prepareRadioSkinCarousel() {
   Promise.all([...urls].map(preloadSkinImage)).catch(() => {});
 }
 
+const V50_FACE_SLIDE_URL = '/img/skins/vintage-50-face.jpg?v=270';
+
+function syncSkinGhostPower(ghost, ghostChassis, nextId = '') {
+  if (!ghost) return;
+  const targetSkin = RADIO_SKIN_IDS.has(nextId) ? nextId : '';
+  const on = Boolean(state.power);
+  const isAm = state.band === 'am';
+  ghost.classList.toggle('is-on', on);
+  ghost.classList.toggle('is-stopped', Boolean(state.stopped));
+  ghost.classList.toggle('is-stereo', Boolean(state.stereo));
+  ghost.classList.toggle('band-fm', !isAm);
+  ghost.classList.toggle('band-am', isAm);
+  ghost.classList.remove('is-power-anim');
+  if (!ghostChassis) return;
+
+  /* 1. Tasti, selettori e spie: stessa identica posizione della radio live (niente scatti/aggiornamenti al commit) */
+  const gBtnBand = ghostChassis.querySelector('#btnBand');
+  const gBtnMono = ghostChassis.querySelector('#btnMono');
+  const gBtnAuto = ghostChassis.querySelector('#btnAuto');
+  const gBtnPreset = ghostChassis.querySelector('#btnPreset');
+  const gBtnPower = ghostChassis.querySelector('#btnPower');
+  const gBtnStop = ghostChassis.querySelector('#btnStop');
+  const gBtnCast = ghostChassis.querySelector('#btnCast');
+  const gMiniFm = ghostChassis.querySelector('#mini50BtnFm');
+  const gMiniAm = ghostChassis.querySelector('#mini50BtnAm');
+
+  gBtnBand?.classList.toggle('is-right', isAm);
+  gBtnMono?.classList.toggle('is-right', Boolean(state.stereo));
+  gBtnAuto?.classList.toggle('is-right', !state.auto);
+  if (gBtnPreset && btnPreset) gBtnPreset.className = btnPreset.className;
+  if (gBtnPower && btnPower) gBtnPower.className = btnPower.className;
+  if (gBtnStop && btnStop) gBtnStop.className = btnStop.className;
+  if (gBtnCast && btnCast) gBtnCast.className = btnCast.className;
+  gMiniFm?.classList.toggle('is-down', !isAm);
+  gMiniAm?.classList.toggle('is-down', isAm);
+
+  const gLblBand = ghostChassis.querySelector('#lblBand');
+  const gLblStereo = ghostChassis.querySelector('#lblStereo');
+  const gLblAuto = ghostChassis.querySelector('#lblAuto');
+  if (gLblBand) markActive(gLblBand, isAm ? 'am' : 'fm');
+  if (gLblStereo) markActive(gLblStereo, state.stereo ? 'st' : 'mo');
+  if (gLblAuto) markActive(gLblAuto, state.auto ? 'auto' : 'man');
+
+  /* 2. Manopole Tuning, Volume, Tono e Ago sintonia: angoli ESATTI della skin di destinazione */
+  const tuneDeg = tuneAngleForSkin(targetSkin);
+  const gTuneRotor = ghostChassis.querySelector('#tuneSpin') || ghostChassis.querySelector('#tuneKnob');
+  if (gTuneRotor) {
+    gTuneRotor.style.transition = 'none';
+    gTuneRotor.style.transform = `rotate(${tuneDeg}deg)`;
+  }
+
+  const volDeg = volumeAngleForSkin(targetSkin);
+  const gVolSpin = ghostChassis.querySelector('#volSpin');
+  if (gVolSpin) {
+    gVolSpin.style.transition = 'none';
+    gVolSpin.style.transform = `rotate(${volDeg}deg)`;
+  }
+
+  const pad = targetSkin === 'vintage50' ? 0.8 : (targetSkin === 'mini50' ? 2.0 : 2.2);
+  const needleTo = clamp(needlePctForBand(state.band, targetSkin), pad, 100 - pad);
+  const needleStr = `${needleTo}%`;
+  const gDialNeedle = ghostChassis.querySelector('#dialNeedle');
+  const gVintageNeedle = ghostChassis.querySelector('#vintageNeedle');
+  const gMiniNeedle = ghostChassis.querySelector('#mini50Needle');
+  if (gDialNeedle) gDialNeedle.style.left = needleStr;
+  if (gVintageNeedle) gVintageNeedle.style.left = needleStr;
+  if (gMiniNeedle) gMiniNeedle.style.top = needleStr;
+
+  const toneDeg = -135 + mini50Tone * 270;
+  const gToneSpin = ghostChassis.querySelector('#mini50ToneSpin');
+  const gToneThumb = ghostChassis.querySelector('#mini50ToneThumb');
+  if (gToneSpin) gToneSpin.style.transform = `rotate(${toneDeg.toFixed(2)}deg)`;
+  if (gToneThumb) gToneThumb.style.bottom = `${(mini50Tone * 100).toFixed(2)}%`;
+
+  /* 3. Frequenze, banda, tacca indicata e luci dial */
+  const gFreqFm = ghostChassis.querySelector('#freqFm');
+  const gFreqAm = ghostChassis.querySelector('#freqAm');
+  if (gFreqFm) gFreqFm.textContent = state.fm.toFixed(1).padStart(5, ' ');
+  if (gFreqAm) gFreqAm.textContent = String(Math.round(state.am)).padStart(4, ' ');
+  ghostChassis.querySelector('#bandFm')?.classList.toggle('is-active', on && !isAm);
+  ghostChassis.querySelector('#bandAm')?.classList.toggle('is-active', on && isAm);
+  ghostChassis.querySelector('#v50LampFm')?.classList.toggle('is-lit', on && !isAm);
+  ghostChassis.querySelector('#v50LampAm')?.classList.toggle('is-lit', on && isAm);
+
+  const liveTuneNums = document.getElementById('tuneNums');
+  const gTuneNums = ghostChassis.querySelector('#tuneNums');
+  if (liveTuneNums && gTuneNums) {
+    const liveLabs = liveTuneNums.querySelectorAll('.tune-lab');
+    const gLabs = gTuneNums.querySelectorAll('.tune-lab');
+    for (let i = 0; i < gLabs.length && i < liveLabs.length; i += 1) {
+      gLabs[i].classList.toggle('is-indicated', liveLabs[i].classList.contains('is-indicated'));
+    }
+  }
+
+  /* Luci dial: copia stato live (già acceso = già lit, niente fade). */
+  ['v50CitySr', 'v50CityCt', 'v50CityAg', 'v50WxSun', 'v50WxMoon', 'v50WxCloud', 'v50WxRain'].forEach((id) => {
+    const live = document.getElementById(id);
+    const node = ghostChassis.querySelector(`#${id}`);
+    if (node && live) node.classList.toggle('is-lit', live.classList.contains('is-lit'));
+  });
+  const livePilot = document.getElementById('stereoLamp') || document.querySelector('.stereo-lamp');
+  const gPilot = ghostChassis.querySelector('#stereoLamp') || ghostChassis.querySelector('.stereo-lamp');
+  if (gPilot && livePilot) gPilot.className = livePilot.className;
+
+  /* SIGNAL già al livello live: non riparte da zero sulla gesture. */
+  applySMeterNeedles(sMeterSmooth);
+  const gSNeedle = ghostChassis.querySelector('#sNeedle');
+  if (gSNeedle && sNeedle) gSNeedle.style.transform = sNeedle.style.transform;
+  const ghostNeedle = ghostChassis.querySelector('#v50SignalNeedle');
+  if (ghostNeedle && v50SignalNeedle) {
+    ghostNeedle.style.transform = v50SignalNeedle.style.transform;
+    ghostNeedle.style.height = v50SignalNeedle.style.height;
+  }
+  const ghostLed = ghostChassis.querySelector('#v50SignalLed');
+  if (ghostLed && v50SignalLed) {
+    ghostLed.className = v50SignalLed.className;
+  }
+  const liveMiniLed = document.getElementById('mini50SignalLed');
+  const gMiniLed = ghostChassis.querySelector('#mini50SignalLed');
+  if (gMiniLed && liveMiniLed) gMiniLed.className = liveMiniLed.className;
+}
+
+/** Orologio V50 già composto sul ghost (niente canvas vuoto → paint al commit). */
+function paintGhostV50Odo(ghostChassis) {
+  if (!ghostChassis) return;
+  const canvas = ghostChassis.querySelector('.v50-odo-canvas');
+  if (!canvas) return;
+  try { buildV50OdoAssets(); } catch (e) { return; }
+  if (!v50OdoAssets) return;
+  const w = (v50OdoCanvas && v50OdoCanvas.width) || 556;
+  const h = (v50OdoCanvas && v50OdoCanvas.height) || 184;
+  if (canvas.width !== w) canvas.width = w;
+  if (canvas.height !== h) canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const now = new Date();
+  const hh = now.getHours();
+  const mm = now.getMinutes();
+  const ss = now.getSeconds();
+  const target = [
+    Math.floor(hh / 10), hh % 10,
+    Math.floor(mm / 10), mm % 10,
+    Math.floor(ss / 10), ss % 10
+  ];
+  const prev = v50OdoCtx;
+  v50OdoCtx = ctx;
+  try { drawV50OdoFrame(target); } finally { v50OdoCtx = prev; }
+}
+
+/**
+ * Copia visuale delle impostazioni nel riquadro della radio ghost.
+ * Se aperte sul live: già aperte nella baia destinazione (stessa pagina).
+ * Nessun overlay fisso a schermo; ID rimossi sul clone per non rompere getElementById.
+ */
+function prepareGhostSettings(ghostChassis) {
+  if (!ghostChassis) return;
+  const panel = ghostChassis.querySelector('.monitor-settings');
+  const cast = ghostChassis.querySelector('.monitor-cast');
+  const swipe = ghostChassis.querySelector('.settings-swipe-zone');
+  const open = isMonitorSettingsOpen();
+
+  if (!open) {
+    [panel, cast, swipe].forEach((el) => {
+      if (!el) return;
+      el.classList.add('is-hidden');
+      try { el.innerHTML = ''; } catch (e) { /* ignore */ }
+    });
+    return;
+  }
+
+  if (!panel) return;
+  panel.classList.remove('is-hidden');
+  cast?.classList.add('is-hidden');
+  swipe?.classList.add('is-hidden');
+
+  const pageKey = SETTINGS_PAGES[settingsPage] ? settingsPage : 'home';
+  Object.keys(SETTINGS_PAGES).forEach((key) => {
+    const id = SETTINGS_PAGES[key];
+    const el = ghostChassis.querySelector(`#${id}`);
+    if (!el) return;
+    clearSettingsPageAnimClasses(el);
+    if (key === pageKey) el.classList.add('is-on');
+  });
+
+  panel.style.transition = 'none';
+  panel.style.transform = '';
+  panel.classList.remove('is-finger-drag', 'is-finger-snap', 'is-peek-open');
+  panel.querySelectorAll('.settings-page').forEach((p) => {
+    p.style.transition = 'none';
+  });
+
+  [panel, cast, swipe].forEach((root) => {
+    if (!root) return;
+    root.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
+    if (root.id) root.removeAttribute('id');
+  });
+}
+
+/** Ghost già nell’aspetto della skin di destinazione (niente 70/80→50 a metà gesture). */
+function decorateSkinGhost(ghost, ghostChassis, nextId) {
+  if (!ghost || !ghostChassis) return;
+  const v50 = nextId === 'vintage50';
+  const m50 = nextId === 'mini50';
+  ghost.classList.toggle('skin-vintage50', v50);
+  ghost.classList.toggle('skin-mini50', m50);
+  ghost.classList.toggle('is-display-edit', Boolean(v50 && displayEditOn));
+  if (v50 || m50) {
+    ghostChassis.querySelectorAll('.glass').forEach((el) => el.classList.remove('is-video'));
+    ghostChassis.querySelectorAll('.video-panel').forEach((el) => {
+      el.hidden = true;
+      el.style.setProperty('display', 'none', 'important');
+    });
+  }
+  if (v50) {
+    ghostChassis.style.setProperty('background-color', '#140e0a', 'important');
+    ghostChassis.style.setProperty('background-image', `url("${V50_FACE_SLIDE_URL}")`, 'important');
+    ghostChassis.style.setProperty('background-size', '100% 100%', 'important');
+    ghostChassis.style.setProperty('background-position', 'center', 'important');
+    ghostChassis.style.setProperty('background-repeat', 'no-repeat', 'important');
+    ghostChassis.querySelectorAll('.metal, .sheen, .vignette, .bezel-lip, .speaker-grille').forEach((el) => {
+      el.style.setProperty('display', 'none', 'important');
+    });
+  } else if (m50) {
+    ghostChassis.style.setProperty('background-color', 'transparent', 'important');
+    ghostChassis.style.setProperty('background-image', 'url("/img/skins/mini50-face.webp?v=488")', 'important');
+    ghostChassis.style.setProperty('background-size', '100% 100%', 'important');
+    ghostChassis.style.setProperty('background-position', 'center', 'important');
+    ghostChassis.style.setProperty('background-repeat', 'no-repeat', 'important');
+    ghostChassis.querySelectorAll('.metal, .sheen, .vignette, .bezel-lip, .speaker-grille').forEach((el) => {
+      el.style.setProperty('display', 'none', 'important');
+    });
+  } else {
+    ghostChassis.style.removeProperty('background-color');
+    ghostChassis.style.removeProperty('background-image');
+    ghostChassis.style.removeProperty('background-size');
+    ghostChassis.style.removeProperty('background-position');
+    ghostChassis.style.removeProperty('background-repeat');
+    ghostChassis.querySelectorAll('.metal, .sheen, .vignette, .bezel-lip, .speaker-grille').forEach((el) => {
+      el.style.removeProperty('display');
+    });
+  }
+  syncSkinGhostPower(ghost, ghostChassis, nextId);
+  /* Classic: linea TUNING→FM già misurata sul ghost (niente ricomposizione al commit). */
+  if (!v50 && !m50) {
+    void ghostChassis.offsetWidth;
+    try { placeTuneBridge(ghostChassis); } catch (e) { /* ignore */ }
+  }
+}
+
 function buildRadioSkinGhost(nextId) {
   const clip = document.createElement('div');
   clip.className = 'radio-slide-clip is-slide-active';
@@ -9422,9 +12469,8 @@ function buildRadioSkinGhost(nextId) {
 
   const ghost = document.createElement('div');
   ghost.className = 'radio radio-slide-ghost';
-  if (nextId === 'vintage50') ghost.classList.add('skin-vintage50');
-  if (displayEditOn && nextId === 'vintage50') ghost.classList.add('is-display-edit');
-  ['is-on', 'is-fit-fullscreen', 'has-scene-bg'].forEach((cls) => {
+  ghost.dataset.bgTheme = radio?.dataset?.bgTheme || '';
+  ['is-fit-fullscreen', 'has-scene-bg', 'has-real-bg', 'skin-acciaio'].forEach((cls) => {
     if (radio.classList.contains(cls)) ghost.classList.add(cls);
   });
   try {
@@ -9438,97 +12484,164 @@ function buildRadioSkinGhost(nextId) {
     if (val) ghost.style.setProperty(prop, val);
   });
 
-  /* Nicchia/formato PROPRI della radio in arrivo (non quelli della radio uscente) */
-  const niche = computeNicheLayout(nextId === 'vintage50' ? 'vintage50' : '');
+  /* Nicchia/formato PROPRI della radio in arrivo sul TEMA corrente */
+  const nicheSkin = nextId === 'vintage50' ? 'vintage50' : (nextId === 'mini50' ? 'mini50' : 'classic');
+  const nicheSkinId = nicheSkin === 'classic' ? '' : nicheSkin;
+  const niche = computeNicheLayout(nicheSkinId);
+  const themeNow = BG_THEMES.find((t) => t.id === bgThemeId);
+  const nicheParams = themeNow ? nicheParamsForSkin(themeNow, nicheSkinId) : null;
   if (niche) {
     ghost.classList.add('is-scene-niche');
     ghost.style.setProperty('--niche-left', `${niche.left}px`);
     ghost.style.setProperty('--niche-top', `${niche.top}px`);
     ghost.style.setProperty('--niche-w', `${niche.w}px`);
     ghost.style.setProperty('--niche-h', `${niche.h}px`);
+    if (nicheSkin === 'classic' && nicheParams?.uiScale) {
+      ghost.classList.add('is-classic-niche-uiscale');
+    } else {
+      clearClassicNicheUiScale(ghost);
+    }
   }
 
   const clone = chassis.cloneNode(true);
   clone.querySelectorAll('video, audio').forEach((el) => el.remove());
   clone.querySelectorAll('canvas').forEach((el) => {
+    /* Orologio V50: non svuotare — lo ridipingo subito dopo già composto. */
+    if (el.classList.contains('v50-odo-canvas') || el.id === 'v50OdoCanvas') return;
     try {
       const ctx = el.getContext?.('2d');
       if (ctx) ctx.clearRect(0, 0, el.width || 0, el.height || 0);
     } catch (e) { /* ignore */ }
   });
+  clone.style.cssText = '';
   clone.style.transition = 'none';
   clone.style.transform = '';
   clone.style.opacity = '1';
   clone.style.filter = '';
-  /* Lascia che CSS/skin di destinazione diano la misura giusta */
-  clone.style.removeProperty('width');
-  clone.style.removeProperty('height');
-  clone.style.removeProperty('left');
-  clone.style.removeProperty('top');
-  /* Allinea SUBITO la baia impostazioni del ghost alla skin di destinazione (zero scatti/stringi-allarga) */
   const ghostBay = clone.querySelector('.settings-bay');
   if (ghostBay) {
     applySettingsBayLayoutTo(ghostBay, nextId === 'vintage50' ? 'vintage50' : '');
-    const ghostMs = ghostBay.querySelector('.monitor-settings');
-    if (ghostMs) {
-      ghostMs.classList.remove('is-finger-drag', 'is-finger-snap', 'is-peek-open');
-      ghostMs.style.transition = '';
-      ghostMs.style.transform = '';
-    }
-    const showGhostEdit = Boolean(displayEditOn && nextId === 'vintage50' && isMonitorSettingsOpen());
-    ghostBay.querySelector('.settings-bay-rimodula')?.classList.toggle('is-hidden', !showGhostEdit);
-    ghostBay.querySelectorAll('.settings-bay-handle').forEach((h) => {
-      h.classList.toggle('is-hidden', !showGhostEdit);
-    });
+    ghostBay.querySelector('.settings-bay-rimodula')?.classList.add('is-hidden');
+    ghostBay.querySelectorAll('.settings-bay-handle').forEach((h) => h.classList.add('is-hidden'));
   }
+  /* Impostazioni aperte: già visibili nel riquadro della radio in arrivo (niente overlay a schermo). */
+  prepareGhostSettings(clone);
   ghost.appendChild(clone);
   clip.appendChild(ghost);
   document.body.appendChild(clip);
+  decorateSkinGhost(ghost, clone, nextId);
+  if (nextId === 'vintage50') {
+    try { paintGhostV50Odo(clone); } catch (e) { /* ignore */ }
+  }
   void clone.offsetWidth;
-  return { clip, ghost, ghostChassis: clone };
+  return {
+    clip,
+    ghost,
+    ghostChassis: clone,
+    bgThemeId,
+    vw: window.innerWidth || 0,
+    vh: window.innerHeight || 0
+  };
 }
 
 let vintageWarm = null;
+
+function discardVintageWarm() {
+  if (vintageWarm?.clip?.parentNode) {
+    try { vintageWarm.clip.parentNode.removeChild(vintageWarm.clip); } catch (e) { /* ignore */ }
+  }
+  vintageWarm = null;
+}
 
 function parkVintageWarm(built) {
   if (!built?.clip) return;
   built.clip.style.visibility = 'hidden';
   built.clip.classList.remove('is-slide-active');
   if (built.ghostChassis) built.ghostChassis.style.transform = 'translate3d(120vw, 0, 0)';
+  built.bgThemeId = bgThemeId;
+  built.vw = window.innerWidth || 0;
+  built.vh = window.innerHeight || 0;
   vintageWarm = built;
 }
 
 function takeVintageWarm() {
-  const built = vintageWarm?.clip?.isConnected ? vintageWarm : buildRadioSkinGhost('vintage50');
+  let built = vintageWarm?.clip?.isConnected ? vintageWarm : null;
   vintageWarm = null;
+  /* Ricostruisci sempre fresco se tema, viewport o impostazioni sono cambiati (evita scostamenti tra scaffali). */
+  const needFresh = isMonitorSettingsOpen()
+    || !built?.ghost?.classList.contains('skin-vintage50')
+    || !built?.ghostChassis
+    || built.bgThemeId !== bgThemeId
+    || (built.ghost.dataset.bgTheme || '') !== (radio?.dataset?.bgTheme || '')
+    || built.vw !== (window.innerWidth || 0)
+    || built.vh !== (window.innerHeight || 0);
+  if (needFresh) {
+    if (built?.clip?.parentNode) {
+      try { built.clip.parentNode.removeChild(built.clip); } catch (e) { /* ignore */ }
+    }
+    built = buildRadioSkinGhost('vintage50');
+  } else {
+    built.ghostChassis.style.removeProperty('width');
+    built.ghostChassis.style.removeProperty('height');
+    built.ghostChassis.style.removeProperty('max-width');
+    built.ghostChassis.style.removeProperty('max-height');
+    decorateSkinGhost(built.ghost, built.ghostChassis, 'vintage50');
+    prepareGhostSettings(built.ghostChassis);
+    try { paintGhostV50Odo(built.ghostChassis); } catch (e) { /* ignore */ }
+  }
   built.clip.style.visibility = '';
   built.clip.classList.add('is-slide-active');
   return built;
 }
 
 function warmVintageSkin() {
+  try { prepareRadioSkinCarousel(); } catch (e) { /* ignore */ }
+  try { buildV50OdoAssets(); } catch (e) { /* ignore */ }
   if (vintageWarm?.clip?.isConnected || !chassis) return;
   try { parkVintageWarm(buildRadioSkinGhost('vintage50')); } catch (e) { /* ignore */ }
 }
 
-function skinSlideSetOffsets(dxOut, dxIn, settling) {
+function skinSlideChassisFilter(skinId) {
+  /* Mini 50: tenere il drop-shadow (filter:none → lampo di tono al passaggio). */
+  if (skinId === 'mini50') {
+    const niche = radio?.classList.contains('is-scene-niche');
+    return niche
+      ? 'drop-shadow(0 6px 10px rgba(0, 0, 0, 0.42))'
+      : 'drop-shadow(0 18px 24px rgba(0, 0, 0, 0.58))';
+  }
+  return 'none';
+}
+
+function skinSlideSetOffsets(dxOut, dxIn, settling, opts = {}) {
   if (!skinSlide || !chassis) return;
-  const ease = settling
-    ? `transform ${SKIN_SLIDE_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`
+  const outMs = Number.isFinite(opts.outMs) ? opts.outMs : SKIN_SLIDE_MS;
+  const inMs = Number.isFinite(opts.inMs) ? opts.inMs : SKIN_SLIDE_MS;
+  /* Uscente: un filo più snappy sugli scaffali (esce prima dallo schermo). */
+  const outEase = settling
+    ? `transform ${outMs}ms cubic-bezier(${opts.outSnap ? '0.2, 0.9, 0.2, 1' : '0.22, 1, 0.36, 1'})`
     : 'none';
-  chassis.style.transition = ease;
+  const inEase = settling
+    ? `transform ${inMs}ms cubic-bezier(0.22, 1, 0.36, 1)`
+    : 'none';
+  const liveSkin = radioSkinId === 'mini50' ? 'mini50' : (radioSkinId === 'vintage50' ? 'vintage50' : '');
+  const ghostSkin = skinSlide.nextId === 'mini50' ? 'mini50' : (skinSlide.nextId === 'vintage50' ? 'vintage50' : '');
+  chassis.style.transition = outEase;
   chassis.style.transform = `translate3d(${dxOut}px, 0, 0)`;
   chassis.style.opacity = '1';
-  chassis.style.filter = 'none';
+  chassis.style.filter = skinSlideChassisFilter(liveSkin);
   if (skinSlide.ghostChassis) {
-    skinSlide.ghostChassis.style.transition = ease;
+    skinSlide.ghostChassis.style.transition = inEase;
     skinSlide.ghostChassis.style.transform = `translate3d(${dxIn}px, 0, 0)`;
     skinSlide.ghostChassis.style.opacity = '1';
-    skinSlide.ghostChassis.style.filter = 'none';
+    skinSlide.ghostChassis.style.filter = skinSlideChassisFilter(ghostSkin);
   }
 }
 
 function skinSlideTeardown() {
+  if (skinSlide?.safetyTimer) {
+    window.clearTimeout(skinSlide.safetyTimer);
+    skinSlide.safetyTimer = 0;
+  }
   if (skinSlide?.nextId === 'vintage50' && skinSlide.clip) {
     parkVintageWarm({
       clip: skinSlide.clip,
@@ -9538,60 +12651,194 @@ function skinSlideTeardown() {
   } else if (skinSlide?.clip?.parentNode) {
     skinSlide.clip.parentNode.removeChild(skinSlide.clip);
   }
-  radio?.classList.remove('is-skin-sliding');
+  radio?.classList.remove('is-skin-sliding', 'is-skin-commit');
   skinSlideClearChassisMotion();
   skinSlide = null;
+  resumeParkedWorldAfterSkinSlide();
 }
 
+/**
+ * Passaggio radio ripristinato (pre-clone uscente):
+ * entrambe scorrono insieme; solo a fine animazione si applica la skin live.
+ */
 function finishRadioSkinSlide(commit) {
   if (!skinSlide || skinSlide.busy) return;
   skinSlide.busy = true;
   const { dir, nextId, width } = skinSlide;
-  const gap = Math.round(width * 0.06);
-  const outEnd = dir === 'left' ? -(width + gap) : (width + gap);
-  const inStart = dir === 'left' ? (width + gap) : -(width + gap);
+  const vw = window.innerWidth || 0;
+  const gap = Math.round(Math.max(width, vw * 0.55) * 0.06);
+  const spanIn = Math.max(width, vw * 0.55) + gap;
+  /* Scaffale panoramico / legno noce: uscente fa più strada (fuori viewport), non “si ferma” in nicchia. */
+  const wideExit = skinSlideUsesWideExit();
+  const spanOut = wideExit
+    ? Math.round(Math.max(vw + width * 0.95, spanIn * 1.7))
+    : spanIn;
+  const outEnd = dir === 'left' ? -spanOut : spanOut;
+  const inStart = dir === 'left' ? spanIn : -spanIn;
+  const outMs = wideExit ? Math.round(SKIN_SLIDE_MS * 0.68) : SKIN_SLIDE_MS;
+  const inMs = SKIN_SLIDE_MS;
+  const settleMs = Math.max(outMs, inMs);
 
   if (!commit) {
     skinSlideSetOffsets(0, inStart, true);
-    window.setTimeout(() => {
-      skinSlideTeardown();
-    }, SKIN_SLIDE_MS + 16);
+    window.setTimeout(() => { skinSlideTeardown(); }, SKIN_SLIDE_MS + 16);
     return;
   }
 
-  skinSlideSetOffsets(outEnd, 0, true);
+  /* Se si passa dalla Classic 70/80 in TV a Vintage 50 o Mini 50: avvia subito lo stream radio
+     dentro il gesto touch così la musica continua senza interruzioni né blocchi autoplay */
+  if (nextId !== '' && state.viewMode === 'video') {
+    try { if (panelZoomMode === 'tv') setPanelZoom(''); } catch (e) { /* ignore */ }
+    try { toggleViewMode({ silent: true, restoreSettings: false }); } catch (e) { /* ignore */ }
+  }
+
+  const keepSettings = isMonitorSettingsOpen();
+  const keepPage = settingsPage;
+  const parkedGhost = {
+    clip: skinSlide.clip,
+    ghost: skinSlide.ghost,
+    ghostChassis: skinSlide.ghostChassis,
+    nextId
+  };
+  skinSlideSetOffsets(outEnd, 0, true, { outMs, inMs, outSnap: wideExit });
+  const commitToken = skinSlide;
+  if (skinSlide.safetyTimer) window.clearTimeout(skinSlide.safetyTimer);
+  skinSlide.safetyTimer = window.setTimeout(() => {
+    /* Recovery se il commit resta appeso (transition interrupta / tab in background). */
+    if (skinSlide === commitToken) skinSlideTeardown();
+  }, settleMs + 900);
   window.setTimeout(() => {
+    if (skinSlide !== commitToken) return;
     const target = nextId;
-    const clip = skinSlide?.clip;
-    /* 1) Skin nuova mentre la radio vera è ancora fuori schermo */
     if (chassis) chassis.style.transition = 'none';
-    selectRadioSkin(target, { silent: false, keepSettings: true });
+    radio?.classList.add('is-skin-commit');
+    /* Live sotto il ghost ancora visibile: niente frame scoperto. */
+    selectRadioSkin(target, { silent: true, keepSettings: true, light: true, skipBgCompat: true });
+    try { applyLiveChassisFace(target); } catch (e) { /* ignore */ }
+    try { layoutFullscreenFit(); } catch (e) { /* ignore */ }
     try { layoutSceneNiche(); } catch (e) { /* ignore */ }
-    void chassis?.offsetWidth;
-    /* 2) Snap al posto + togli ghost nello stesso frame → niente rimbalzo */
+    /* Cambio sfondo (se Mini 50 esclude il tema) ancora sotto il ghost: niente lampo. */
+    try { ensureBgThemeCompatibleWithSkin({ silent: true }); } catch (e) { /* ignore */ }
+    try { layoutFullscreenFit(); } catch (e) { /* ignore */ }
+    try { layoutSceneNiche(); } catch (e) { /* ignore */ }
+    try { syncDisplayEditUi(); } catch (e) { /* ignore */ }
+    try {
+      setNeedlePosition(needlePctForBand(state.band), { animate: false });
+      if (dialNeedle) {
+        dialNeedle.style.transition = 'none';
+        dialNeedle.style.left = dialNeedle.style.left || `${needlePctForBand(state.band)}%`;
+      }
+    } catch (e) { /* ignore */ }
+    try { placeTuneBridge(); } catch (e) { /* ignore */ }
+    if (target === 'vintage50') {
+      try { buildV50OdoAssets(); } catch (e) { /* ignore */ }
+      stopV50OdoAnim();
+      v50OdoPrev = '';
+      paintV50Odo(new Date(), true);
+    }
+    if (keepSettings) {
+      const panel = document.getElementById('monitorSettings');
+      if (panel) {
+        panel.classList.remove('is-hidden', 'is-finger-drag', 'is-finger-snap', 'is-peek-open');
+        panel.style.transition = 'none';
+        panel.style.transform = '';
+        panel.querySelectorAll('.settings-page').forEach((p) => { p.style.transition = 'none'; });
+        if (settingsPage !== keepPage || !settingsPageEl(keepPage)?.classList.contains('is-on')) {
+          showSettingsPage(keepPage, { instant: true });
+        }
+      }
+    }
     radio?.classList.remove('is-skin-sliding');
     skinSlideClearChassisMotion();
-    if (target === 'vintage50' && clip) {
-      parkVintageWarm({
-        clip,
-        ghost: skinSlide?.ghost,
-        ghostChassis: skinSlide?.ghostChassis
-      });
-    } else if (clip?.parentNode) clip.parentNode.removeChild(clip);
+    try { applyLiveChassisFace(target); } catch (e) { /* ignore */ }
+    try { layoutFullscreenFit(); } catch (e) { /* ignore */ }
+    try { layoutSceneNiche(); } catch (e) { /* ignore */ }
+    void chassis?.offsetWidth;
+    try { placeTuneBridge(); } catch (e) { /* ignore */ }
+    try { setNeedlePosition(needlePctForBand(state.band), { animate: false }); } catch (e) { /* ignore */ }
+    if (target === 'vintage50') paintV50Odo(new Date(), true);
+    if (skinSlide?.safetyTimer) {
+      window.clearTimeout(skinSlide.safetyTimer);
+      skinSlide.safetyTimer = 0;
+    }
     skinSlide = null;
-  }, SKIN_SLIDE_MS + 16);
+    /* Due frame: live dipinta sotto, poi togli il ghost (niente lampeggio). */
+    let cleaned = false;
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      if (pendingSkinCommitCleanup === cleanup) pendingSkinCommitCleanup = null;
+      if (parkedGhost.nextId === 'vintage50' && parkedGhost.clip) {
+        parkVintageWarm({
+          clip: parkedGhost.clip,
+          ghost: parkedGhost.ghost,
+          ghostChassis: parkedGhost.ghostChassis
+        });
+      } else if (parkedGhost.clip?.parentNode) {
+        parkedGhost.clip.parentNode.removeChild(parkedGhost.clip);
+        discardVintageWarm();
+        window.setTimeout(() => { try { warmVintageSkin(); } catch (e) { /* ignore */ } }, 160);
+      }
+      radio?.classList.remove('is-skin-commit');
+      resumeParkedWorldAfterSkinSlide();
+      if (keepSettings) {
+        const panel = document.getElementById('monitorSettings');
+        panel?.querySelectorAll('.settings-page').forEach((p) => { p.style.transition = ''; });
+        if (panel) panel.style.transition = '';
+      }
+      flash(
+        target === 'vintage50'
+          ? 'VINTAGE 50'
+          : (target === 'mini50' ? 'MINI RADIO 50' : 'CLASSIC 70/80'),
+        true
+      );
+    };
+    pendingSkinCommitCleanup = cleanup;
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(cleanup);
+    });
+    window.setTimeout(cleanup, 90);
+  }, settleMs + 16);
 }
 
-function skinSlideIsTopBand(clientY, hit) {
-  if (hit?.closest?.('button, a, input, select, textarea, .knob, .key-well, .vol-wrap, .tune-bridge, .monitor-cast, .settings-btn, .face-edit-btn, .v50-edit-bar')) {
-    return false;
-  }
-  const band = Math.max(72, Math.round((window.innerHeight || 800) * 0.16));
-  if (clientY <= band) return true;
+/** Controlli interattivi: qui lo swipe carosello NON deve partire.
+ *  edgeSwipe=true (bordo display): ignora overlay impostazioni/swipe-zone così si può cambiare radio a menu aperto. */
+function skinSlideHitIsControl(hit, opts = {}) {
+  const core =
+    'button, a, input, select, textarea, .knob, .key-well, .vol-wrap, .tune-bridge, .monitor-cast, .settings-btn, .face-edit-btn, .v50-edit-bar, .m50-tone-knob, .m50-tone-slider, .m50-band-btn, #volKnob, #tuneKnob, #btnMono, .spec-eq-curtain';
+  const withSettings = opts.edgeSwipe
+    ? core
+    : `${core}, .monitor-settings, #settingsSwipeZone`;
+  return Boolean(hit?.closest?.(withSettings));
+}
+
+/** Se lo swipe radio parte dal bordo: rilascia lock residui del pannello impostazioni. */
+function skinSlideReleaseSettingsGesture() {
+  try {
+    const panel = document.getElementById('monitorSettings');
+    panel?.classList.remove('is-finger-drag', 'is-finger-snap');
+  } catch (e) { /* ignore */ }
+  try { settingsSwipeLock = false; } catch (e) { /* ignore */ }
+}
+
+/**
+ * Fascia sopra/sotto per lo swipe carosello.
+ * Mini Radio 50 è altissima (~88dvh): la fascia sotto lo schermo finisce SOPRA il chassis,
+ * quindi bisogna accettare anche il bordo inferiore/superiore della cassa (fuori dai tasti).
+ */
+function skinSlideIsBgBand(clientY, hit) {
+  if (skinSlideHitIsControl(hit)) return false;
+  const h = window.innerHeight || 800;
+  const band = Math.max(96, Math.round(h * 0.18));
+  if (clientY <= band || clientY >= h - band) return true;
   if (!chassis) return false;
   try {
     const r = chassis.getBoundingClientRect();
-    return Number.isFinite(r.top) && clientY < r.top - 1;
+    if (!Number.isFinite(r.top)) return false;
+    if (clientY < r.top - 1 || clientY > r.bottom + 1) return true;
+    /* Bordo basso/alto della cassa: zona “sotto/sopra” anche se il hit è sul .chassis */
+    const edge = Math.max(64, Math.round(r.height * (radioSkinId === 'mini50' ? 0.14 : 0.10)));
+    return clientY >= (r.bottom - edge) || clientY <= (r.top + edge);
   } catch (e) {
     return false;
   }
@@ -9599,37 +12846,55 @@ function skinSlideIsTopBand(clientY, hit) {
 
 function onSkinSlidePointerDown(event) {
   if (event.pointerType === 'mouse' && event.button !== 0) return;
-  if (skinSlide?.busy) {
+  /* Auto-recovery se uno slide precedente è rimasto appeso (pointer perso / cambio tab). */
+  if (skinSlide && (performance.now() - (skinSlide.startedAt || 0)) > 1800) {
     skinSlideTeardown();
+  }
+  if (skinSlide?.busy) {
+    /* Non interrompere un commit in corso: aspetta il safety timer. */
+    return;
+  }
+  flushPendingSkinCommit();
+  if (skinSlide && !skinSlide.armed) {
+    skinSlide = null;
+  }
+  /* Recovery: classe residua dopo un commit interrotto */
+  if (!skinSlide && radio?.classList.contains('is-skin-sliding')) {
+    radio.classList.remove('is-skin-sliding', 'is-skin-commit');
+    skinSlideClearChassisMotion();
   }
   if (radio?.classList.contains('is-scene-approaching') || radio?.classList.contains('is-scene-arriving')) {
     const born = performance.now() - sceneApproachArmedAt;
     const onControl = event.target?.closest?.('button, a, input, select, textarea, .monitor-settings, .bg-theme-item, .knob, .key-well, .vol-wrap, .tune-bridge');
-    /* Il tap che avvia lo sfondo arriva ancora come pointerdown e spegneva la carrellata sul nascere. */
-    if (born > 900 && !onControl) {
-      try { stopSceneApproach(); } catch (e) { /* ignore */ }
+    /* Swipe/tap a metà carrellata: NON congelare a metà — torna allo sfondo fermo all’arrivo. */
+    if (born > 250 && !onControl) {
+      try { abortSceneApproachToStable(); } catch (e) { /* ignore */ }
+    } else if (onControl) {
+      return;
     }
   }
-  if (skinSlideBlocked()) return;
   if (RADIO_SKIN_ORDER.length < 2) return;
   const hit = event.target;
-  if (hit?.closest?.('button, a, input, select, textarea, .knob, .key-well, .vol-wrap, .tune-bridge, .monitor-cast, .settings-btn, .face-edit-btn, .v50-edit-bar')) {
-    return;
-  }
   const x = event.clientX;
   const y = event.clientY;
   const w = window.innerWidth || document.documentElement.clientWidth || 0;
+  const onEdge = x <= SKIN_SLIDE_EDGE || x >= (w - SKIN_SLIDE_EDGE);
+  if (skinSlideBlocked({ allowWithSettings: onEdge })) return;
+  if (skinSlideHitIsControl(hit, { edgeSwipe: onEdge })) return;
   let dir = '';
   if (x >= w - SKIN_SLIDE_EDGE) dir = 'left';
   else if (x <= SKIN_SLIDE_EDGE) dir = 'right';
-  else if (skinSlideIsTopBand(y, hit)) {
+  else if (skinSlideIsBgBand(y, hit)) {
     dir = 'pending';
   } else return;
+
+  if (onEdge) skinSlideReleaseSettingsGesture();
 
   skinSlide = {
     dir,
     nextId: dir === 'pending' ? '' : neighborRadioSkin(dir),
     pointerId: event.pointerId,
+    startedAt: performance.now(),
     startX: event.clientX,
     startY: event.clientY,
     lastX: event.clientX,
@@ -9640,7 +12905,8 @@ function onSkinSlidePointerDown(event) {
     width: 0,
     clip: null,
     ghost: null,
-    ghostChassis: null
+    ghostChassis: null,
+    safetyTimer: 0
   };
 }
 
@@ -9661,13 +12927,13 @@ function onSkinSlidePointerMove(event) {
       return;
     }
     if (skinSlide.dir === 'pending') {
-      if (Math.abs(dx) < 14 || Math.abs(dx) < Math.abs(dy) * 1.1) return;
+      if (Math.abs(dx) < 12 || Math.abs(dx) < Math.abs(dy) * 1.05) return;
       skinSlide.dir = dx < 0 ? 'left' : 'right';
       skinSlide.nextId = neighborRadioSkin(skinSlide.dir);
     }
     const going =
-      (skinSlide.dir === 'left' && dx < -14) ||
-      (skinSlide.dir === 'right' && dx > 14);
+      (skinSlide.dir === 'left' && dx < -12) ||
+      (skinSlide.dir === 'right' && dx > 12);
     if (!going) return;
     if (skinSlide.nextId === radioSkinId) {
       skinSlide = null;
@@ -9675,22 +12941,40 @@ function onSkinSlidePointerMove(event) {
     }
     skinSlide.armed = true;
     radio.classList.add('is-skin-sliding');
-    /* Congela la misura della radio uscente: non deve ridimensionarsi a metà gesto */
+    /* Soggiorno gameplay: nascondi canvas/modello 3D (niente radio 3D di sottofondo durante lo switch). */
+    suspendParkedWorldForSkinSlide();
+    /* Congela SOLO la radio uscente (misura attuale). */
     const liveRect = chassis.getBoundingClientRect();
     chassis.style.setProperty('width', `${Math.round(liveRect.width)}px`, 'important');
     chassis.style.setProperty('height', `${Math.round(liveRect.height)}px`, 'important');
     chassis.style.setProperty('max-width', 'none', 'important');
     chassis.style.setProperty('max-height', 'none', 'important');
-    const built = skinSlide.nextId === 'vintage50' ? takeVintageWarm() : buildRadioSkinGhost(skinSlide.nextId);
+    const built = skinSlide.nextId === 'vintage50'
+      ? takeVintageWarm()
+      : buildRadioSkinGhost(skinSlide.nextId);
     skinSlide.clip = built.clip;
     skinSlide.ghost = built.ghost;
     skinSlide.ghostChassis = built.ghostChassis;
-    const ghostW = built.ghostChassis.getBoundingClientRect().width || liveRect.width;
+    /* Congela anche la radio in arrivo (già skin giusta): niente ridimensionamenti a metà gesto. */
+    void built.ghostChassis.offsetWidth;
+    const ghostRect = built.ghostChassis.getBoundingClientRect();
+    const ghostW = Math.round(ghostRect.width) || Math.round(liveRect.width);
+    const ghostH = Math.round(ghostRect.height) || Math.round(liveRect.height);
+    built.ghostChassis.style.setProperty('width', `${ghostW}px`, 'important');
+    built.ghostChassis.style.setProperty('height', `${ghostH}px`, 'important');
+    built.ghostChassis.style.setProperty('max-width', 'none', 'important');
+    built.ghostChassis.style.setProperty('max-height', 'none', 'important');
+    /* Classic: linea già a misura sulla scocca congelata (prima che scorra in vista). */
+    if (skinSlide.nextId !== 'vintage50' && skinSlide.nextId !== 'mini50') {
+      void built.ghostChassis.offsetWidth;
+      try { placeTuneBridge(built.ghostChassis); } catch (e) { /* ignore */ }
+    }
     skinSlide.width = Math.max(liveRect.width, ghostW, window.innerWidth * 0.55);
     const gap = Math.round(skinSlide.width * 0.06);
     const inStart = skinSlide.dir === 'left' ? (skinSlide.width + gap) : -(skinSlide.width + gap);
     skinSlideSetOffsets(0, inStart, false);
-    try { event.target.setPointerCapture?.(event.pointerId); } catch (e) { /* ignore */ }
+    try { window.setPointerCapture?.(event.pointerId); } catch (e) { /* ignore */ }
+    try { document.body?.setPointerCapture?.(event.pointerId); } catch (e) { /* ignore */ }
   }
 
   const gap = Math.round(skinSlide.width * 0.06);
@@ -9712,8 +12996,8 @@ function onSkinSlidePointerUp(event) {
   const dx = event.clientX - skinSlide.startX;
   const pulled = skinSlide.dir === 'left' ? -dx : dx;
   const flick =
-    (skinSlide.dir === 'left' && skinSlide.vx < -0.55) ||
-    (skinSlide.dir === 'right' && skinSlide.vx > 0.55);
+    (skinSlide.dir === 'left' && skinSlide.vx < -0.45) ||
+    (skinSlide.dir === 'right' && skinSlide.vx > 0.45);
   const commit = pulled >= SKIN_SLIDE_COMMIT || flick;
   finishRadioSkinSlide(commit);
 }
@@ -9722,6 +13006,272 @@ window.addEventListener('pointerdown', onSkinSlidePointerDown, { passive: true, 
 window.addEventListener('pointermove', onSkinSlidePointerMove, { passive: false, capture: true });
 window.addEventListener('pointerup', onSkinSlidePointerUp, { passive: true, capture: true });
 window.addEventListener('pointercancel', onSkinSlidePointerUp, { passive: true, capture: true });
+
+/* ——— Swipe verticale sul BORDO SINISTRO DEL DISPLAY → cambio sfondo istantaneo (gameplay) ——— */
+const BG_SWIPE_EDGE = 58;
+const BG_SWIPE_COMMIT = 0.24;
+let bgSideSwipe = null;
+
+function bgSwipeReset() {
+  if (bgSideSwipe?.safetyTimer) {
+    window.clearTimeout(bgSideSwipe.safetyTimer);
+    bgSideSwipe.safetyTimer = 0;
+  }
+  bgSwipeHideHint();
+  bgSideSwipe = null;
+}
+
+function neighborBgThemeId(step) {
+  const n = BG_THEMES.length;
+  if (n < 2) return bgThemeId;
+  let i = BG_THEMES.findIndex((t) => t.id === bgThemeId);
+  if (i < 0) i = 0;
+  const dir = step < 0 ? -1 : 1;
+  for (let k = 0; k < n; k += 1) {
+    i = (i + dir + n * 8) % n;
+    const id = BG_THEMES[i].id;
+    if (bgThemeAllowedForCurrentSkin(id)) return id;
+  }
+  return bgThemeId;
+}
+
+function bgSideSwipeBlocked() {
+  if (!radio || !chassis) return true;
+  /* Auto-recovery se un gesto precedente è rimasto appeso (pointer perso / cambio tab). */
+  if (bgSideSwipe && (performance.now() - (bgSideSwipe.startedAt || 0)) > 1600) {
+    bgSwipeReset();
+  }
+  if (skinSlide && (performance.now() - (skinSlide.startedAt || 0)) > 1800) {
+    skinSlideTeardown();
+  }
+  if (bgSideSwipe?.busy) return true;
+  if (skinSlide?.busy || skinSlide?.armed) return true;
+  if (typeof v50EditOn !== 'undefined' && v50EditOn) return true;
+  if (radio.classList.contains('is-face-edit')) return true;
+  if (edit3dOn || radio.classList.contains('is-edit-3d')) return true;
+  if (panelZoomMode || panelZoomBusy) return true;
+  if (radio.classList.contains('is-panel-zooming') || radio.classList.contains('is-tv-zoom')) return true;
+  if (specEqOpen || specEqDragging) return true;
+  if (typeof isCastPickerOpen === 'function' && isCastPickerOpen()) return true;
+  if (typeof alarmRinging !== 'undefined' && alarmRinging) return true;
+  /* Consentito SEMPRE: anche a impostazioni aperte e anche durante le animazioni 3D. */
+  return false;
+}
+
+/** Bordo sinistro del DISPLAY (viewport): funziona sempre, anche con impostazioni aperte. */
+function bgSideSwipeHitZone(clientX, clientY, hit) {
+  const w = window.innerWidth || document.documentElement.clientWidth || 0;
+  const h = window.innerHeight || document.documentElement.clientHeight || 0;
+  if (w < 80 || h < 80) return false;
+  const edge = Math.max(44, Math.min(BG_SWIPE_EDGE, Math.round(w * 0.12)));
+  if (clientX > edge) return false;
+  if (clientY < 8 || clientY > h - 8) return false;
+  if (hit?.closest?.('input, select, textarea, .knob, .vol-wrap, .tune-bridge, .alarm-ring-panel')) return false;
+  return true;
+}
+
+function ensureBgSwipeHint() {
+  let hint = document.getElementById('bgSwipeHint');
+  if (!hint) {
+    hint = document.createElement('div');
+    hint.id = 'bgSwipeHint';
+    hint.className = 'bg-swipe-hint';
+    hint.setAttribute('aria-hidden', 'true');
+    hint.innerHTML = `
+      <div class="bg-swipe-pull">
+        <span class="bg-swipe-shaft" aria-hidden="true"></span>
+        <i class="bg-swipe-chevron" aria-hidden="true"></i>
+      </div>`;
+    document.body.appendChild(hint);
+  }
+  return {
+    hint,
+    pull: hint.querySelector('.bg-swipe-pull'),
+    shaft: hint.querySelector('.bg-swipe-shaft')
+  };
+}
+
+function ensureBgSwipeBlur() {
+  let veil = document.getElementById('bgSwipeBlur');
+  if (!veil) {
+    veil = document.createElement('div');
+    veil.id = 'bgSwipeBlur';
+    veil.className = 'bg-swipe-blur';
+    veil.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(veil);
+  }
+  return veil;
+}
+
+function bgSwipeHideHint() {
+  const hint = document.getElementById('bgSwipeHint');
+  if (!hint) return;
+  hint.classList.remove('is-on', 'is-from-top', 'is-from-bottom', 'is-ready');
+  const pull = hint.querySelector('.bg-swipe-pull');
+  if (pull) {
+    pull.style.height = '';
+    pull.style.opacity = '';
+  }
+}
+
+function bgSwipeArmHint(d, step) {
+  d.step = step;
+  d.nextId = neighborBgThemeId(step);
+  d.vh = Math.max(320, window.innerHeight || document.documentElement.clientHeight || 700);
+  const dom = ensureBgSwipeHint();
+  d.hint = dom.hint;
+  d.pull = dom.pull;
+  /* Swipe giù → freccia dall'alto che si tira verso il basso.
+     Swipe su → freccia dal basso che si tira verso l'alto. */
+  d.hint.classList.add('is-on');
+  d.hint.classList.toggle('is-from-top', step > 0);
+  d.hint.classList.toggle('is-from-bottom', step < 0);
+  d.hint.classList.remove('is-ready');
+  if (d.pull) {
+    d.pull.style.transition = 'none';
+    d.pull.style.height = '36px';
+    d.pull.style.opacity = '0.55';
+  }
+  void d.hint.offsetWidth;
+}
+
+function bgSwipeSetProgress(d, progress) {
+  const p = Math.max(0, Math.min(1.15, progress));
+  d.progress = p;
+  if (d.pull) {
+    const h = 36 + p * 110;
+    d.pull.style.height = `${h.toFixed(1)}px`;
+    d.pull.style.opacity = String(0.45 + Math.min(1, p) * 0.55);
+  }
+  d.hint?.classList.toggle('is-ready', p >= BG_SWIPE_COMMIT);
+}
+
+function bgSwipeSnapWithBlur(nextId) {
+  const veil = ensureBgSwipeBlur();
+  veil.classList.remove('is-out');
+  void veil.offsetWidth;
+  veil.classList.add('is-on');
+  window.requestAnimationFrame(() => {
+    try { selectBgTheme(nextId, { skipApproach: true }); } catch (e) { /* ignore */ }
+    window.setTimeout(() => {
+      veil.classList.add('is-out');
+      veil.classList.remove('is-on');
+      window.setTimeout(() => veil.classList.remove('is-out'), 340);
+    }, 70);
+  });
+}
+
+function bgSwipeFinish(d, commit) {
+  if (!d || d.busy) return;
+  d.busy = true;
+  const nextId = d.nextId;
+  const doCommit = Boolean(commit && nextId != null && nextId !== bgThemeId);
+  if (d.pull) d.pull.style.transition = 'height 0.22s ease, opacity 0.22s ease';
+  bgSwipeSetProgress(d, doCommit ? Math.max(d.progress, 1) : 0);
+  if (d.safetyTimer) window.clearTimeout(d.safetyTimer);
+  d.safetyTimer = window.setTimeout(() => {
+    if (bgSideSwipe === d) bgSwipeReset();
+  }, 650);
+  window.setTimeout(() => {
+    if (d.safetyTimer) {
+      window.clearTimeout(d.safetyTimer);
+      d.safetyTimer = 0;
+    }
+    bgSwipeHideHint();
+    if (bgSideSwipe === d) bgSideSwipe = null;
+    if (doCommit) bgSwipeSnapWithBlur(nextId);
+  }, doCommit ? 80 : 180);
+}
+
+function onBgSideSwipePointerDown(event) {
+  if (event.pointerType === 'mouse' && event.button !== 0) return;
+  if (bgSideSwipe && !bgSideSwipe.armed && !bgSideSwipe.busy) bgSideSwipe = null;
+  if (bgSideSwipeBlocked()) return;
+  if (!bgSideSwipeHitZone(event.clientX, event.clientY, event.target)) return;
+  bgSideSwipe = {
+    id: event.pointerId,
+    startedAt: performance.now(),
+    x0: event.clientX,
+    y0: event.clientY,
+    lastY: event.clientY,
+    lastT: performance.now(),
+    vy: 0,
+    armed: false,
+    busy: false,
+    step: 0,
+    nextId: '',
+    progress: 0,
+    vh: 0,
+    hint: null,
+    pull: null,
+    safetyTimer: 0
+  };
+}
+
+function onBgSideSwipePointerMove(event) {
+  const d = bgSideSwipe;
+  if (!d || d.busy || event.pointerId !== d.id) return;
+  if (skinSlide?.armed || skinSlide?.busy) {
+    if (d.armed) bgSwipeFinish(d, false);
+    else bgSideSwipe = null;
+    return;
+  }
+  const dx = event.clientX - d.x0;
+  const dy = event.clientY - d.y0;
+  const now = performance.now();
+  const dt = Math.max(1, now - d.lastT);
+  d.vy = (event.clientY - d.lastY) / dt;
+  d.lastY = event.clientY;
+  d.lastT = now;
+
+  if (!d.armed) {
+    if (Math.abs(dx) > 16 && Math.abs(dx) > Math.abs(dy) * 1.12) {
+      bgSideSwipe = null;
+      return;
+    }
+    if (Math.abs(dy) < 22 || Math.abs(dy) < Math.abs(dx) * 1.08) return;
+    if (skinSlide && !skinSlide.armed && !skinSlide.busy) skinSlide = null;
+    skinSlideReleaseSettingsGesture();
+    bgSwipeArmHint(d, dy < 0 ? -1 : 1);
+    d.armed = true;
+  }
+
+  const pulled = d.step < 0 ? -dy : dy;
+  const progress = Math.max(0, pulled) / Math.max(160, d.vh * 0.42);
+  bgSwipeSetProgress(d, progress);
+  try { event.preventDefault(); } catch (e) { /* ignore */ }
+}
+
+function onBgSideSwipePointerUp(event) {
+  const d = bgSideSwipe;
+  if (!d || event.pointerId !== d.id) return;
+  if (!d.armed) {
+    bgSideSwipe = null;
+    return;
+  }
+  if (d.busy) return;
+  const flickOk = (d.step < 0 && d.vy < -0.30) || (d.step > 0 && d.vy > 0.30);
+  const commit = (d.progress >= BG_SWIPE_COMMIT) || (flickOk && d.progress > 0.12);
+  bgSwipeFinish(d, commit);
+}
+
+window.addEventListener('pointerdown', onBgSideSwipePointerDown, { passive: true, capture: true });
+window.addEventListener('pointermove', onBgSideSwipePointerMove, { passive: false, capture: true });
+window.addEventListener('pointerup', onBgSideSwipePointerUp, { passive: true, capture: true });
+window.addEventListener('pointercancel', onBgSideSwipePointerUp, { passive: true, capture: true });
+window.addEventListener('blur', () => {
+  if (bgSideSwipe) bgSwipeReset();
+  if (skinSlide && !skinSlide.busy) skinSlideTeardown();
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    if (bgSideSwipe) bgSwipeReset();
+    if (skinSlide && !skinSlide.busy) skinSlideTeardown();
+    try { pauseRealBgForHidden(); } catch (e) { /* ignore */ }
+  } else {
+    try { resumeRealBgFromVisible(); } catch (e) { /* ignore */ }
+  }
+});
 
 function openHome2Pane(on, opts = {}) {
   const pane = document.getElementById('monitorHome2Body');
@@ -9900,6 +13450,7 @@ function openEditDisplayPane(on, opts = {}) {
   if (!pane) return;
   if (on) {
     syncDisplayEditUi();
+    syncEdit3dUi();
     showSettingsPage('editDisplay', { dir: opts.dir || 'forward', instant: opts.instant });
     paintSettingsFocus();
   } else {
@@ -9908,6 +13459,244 @@ function openEditDisplayPane(on, opts = {}) {
   }
   scheduleRemoteState();
 }
+
+/* ——— Modifica 3D: posa radio nell’animazione del tema scelto ——— */
+const APPROACH3D_POSE_KEY = 'mytuner-approach3d-pose-v1';
+let edit3dOn = false;
+let edit3dHandle = null;
+let edit3dThemeId = '';
+let edit3dPoseDraft = null;
+
+function readAllApproach3dPoses() {
+  try {
+    const raw = localStorage.getItem(APPROACH3D_POSE_KEY);
+    if (!raw) return {};
+    const o = JSON.parse(raw);
+    return o && typeof o === 'object' ? o : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function readApproach3dPose(themeId) {
+  if (!themeId) return null;
+  const all = readAllApproach3dPoses();
+  const p = all[themeId];
+  if (!p || typeof p !== 'object') return null;
+  const bg = {};
+  if (p.bgSize) {
+    bg.bgSize = String(p.bgSize);
+    bg.bgPos = String(p.bgPos || 'center');
+  }
+  if (p.abs) {
+    return {
+      abs: 1,
+      x: Number.isFinite(Number(p.x)) ? Number(p.x) : 0,
+      y: Number.isFinite(Number(p.y)) ? Number(p.y) : 0,
+      z: Number.isFinite(Number(p.z)) ? Number(p.z) : 0,
+      rotY: Number.isFinite(Number(p.rotY)) ? Number(p.rotY) : 0,
+      sx: Number(p.sx) > 0.05 ? Number(p.sx) : 1,
+      sy: Number(p.sy) > 0.05 ? Number(p.sy) : 1,
+      sz: Number(p.sz) > 0.05 ? Number(p.sz) : 1,
+      camX: Number.isFinite(Number(p.camX)) ? Number(p.camX) : undefined,
+      camY: Number.isFinite(Number(p.camY)) ? Number(p.camY) : undefined,
+      camZ: Number.isFinite(Number(p.camZ)) ? Number(p.camZ) : undefined,
+      bench: Number(p.bench) === 2 ? 2 : undefined,
+      ...bg
+    };
+  }
+  return {
+    x: Number(p.x) || 0,
+    y: Number(p.y) || 0,
+    z: Number(p.z) || 0,
+    rotY: Number(p.rotY) || 0,
+    scale: Number(p.scale) > 0.05 ? Number(p.scale) : 1,
+    ...bg
+  };
+}
+
+function writeApproach3dPose(themeId, pose) {
+  if (!themeId || !pose) return;
+  const all = readAllApproach3dPoses();
+  const prev = all[themeId] && typeof all[themeId] === 'object' ? all[themeId] : {};
+  const next = (pose.abs || (pose.sx != null && pose.sy != null))
+    ? {
+      abs: 1,
+      x: Number.isFinite(Number(pose.x)) ? Number(pose.x) : 0,
+      y: Number.isFinite(Number(pose.y)) ? Number(pose.y) : 0,
+      z: Number.isFinite(Number(pose.z)) ? Number(pose.z) : 0,
+      rotY: Number.isFinite(Number(pose.rotY)) ? Number(pose.rotY) : 0,
+      sx: Number(pose.sx) > 0.05 ? Number(pose.sx) : 1,
+      sy: Number(pose.sy) > 0.05 ? Number(pose.sy) : 1,
+      sz: Number(pose.sz) > 0.05 ? Number(pose.sz) : 1,
+      camX: Number.isFinite(Number(pose.camX)) ? Number(pose.camX) : undefined,
+      camY: Number.isFinite(Number(pose.camY)) ? Number(pose.camY) : undefined,
+      camZ: Number.isFinite(Number(pose.camZ)) ? Number(pose.camZ) : undefined,
+      bench: Number(pose.bench) === 2 ? 2 : undefined
+    }
+    : {
+      x: Number(pose.x) || 0,
+      y: Number(pose.y) || 0,
+      z: Number(pose.z) || 0,
+      rotY: Number(pose.rotY) || 0,
+      scale: Number(pose.scale) > 0.05 ? Number(pose.scale) : 1
+    };
+  if (prev.bgSize && themeId !== 'banco-falegname') {
+    next.bgSize = prev.bgSize;
+    next.bgPos = prev.bgPos || 'center';
+  }
+  all[themeId] = next;
+  try { localStorage.setItem(APPROACH3D_POSE_KEY, JSON.stringify(all)); } catch (e) { /* ignore */ }
+}
+
+function writeApproachBgFrame(themeId, bg) {
+  if (!themeId || !bg?.bgSize) return;
+  const all = readAllApproach3dPoses();
+  const cur = all[themeId] && typeof all[themeId] === 'object' ? all[themeId] : { abs: 1 };
+  cur.bgSize = bg.bgSize;
+  cur.bgPos = bg.bgPos || 'center';
+  all[themeId] = cur;
+  try { localStorage.setItem(APPROACH3D_POSE_KEY, JSON.stringify(all)); } catch (e) { /* ignore */ }
+}
+
+function currentEditable3dTheme() {
+  const theme = BG_THEMES.find((t) => t.id === bgThemeId);
+  if (theme?.approach3d && theme.approachModel) return theme;
+  return null;
+}
+
+function syncEdit3dUi() {
+  const banner = document.getElementById('edit3dBanner');
+  const toggle = document.getElementById('btnEdit3dToggle');
+  const lab = document.getElementById('edit3dToggleLab');
+  const hint = document.getElementById('edit3dHint');
+  const theme = currentEditable3dTheme();
+  const can = Boolean(theme);
+  banner?.classList.toggle('is-hidden', !edit3dOn);
+  radio?.classList.toggle('is-edit-3d', edit3dOn);
+  if (toggle) {
+    toggle.setAttribute('aria-pressed', edit3dOn ? 'true' : 'false');
+    toggle.classList.toggle('is-disabled', false);
+  }
+  if (lab) lab.textContent = edit3dOn ? 'IN CORSO…' : 'ATTIVA';
+  if (hint) {
+    hint.textContent = !can
+      ? 'Serve un tema 3D in Sfondi (Soggiorno / Falegname).'
+      : (edit3dOn
+        ? `«${theme.name}»: in alto SALVA per confermare ed uscire.`
+        : `Attiva: apre l’inizio animazione di «${theme.name}» per posizionare la radio. La posa resta salvata.`);
+  }
+}
+
+async function startEdit3dSession() {
+  const theme = currentEditable3dTheme();
+  if (!theme) {
+    flash('SCEGLI TEMA 3D', true);
+    return false;
+  }
+  abortBgAnimCarousel();
+  clearBgAnimationTimer();
+  stopWorld3dBg();
+  try { stopSceneApproach({ keepDom: false, killWorldBg: true }); } catch (e) { /* ignore */ }
+  try { openMonitorSettings(false); } catch (e) { /* ignore */ }
+  if (chassis) {
+    chassis.style.transition = 'none';
+    chassis.style.opacity = (isTvMode() && state.power) ? '0.001' : '0';
+  }
+  edit3dThemeId = theme.id;
+  edit3dPoseDraft = readApproach3dPose(theme.id);
+  const v = `?v=${APP_VERSION}`;
+  const modelPath = approachModelForTheme(theme);
+  /* freezeAt numerico = modalità editor (niente tick); la vista è quella di arrivo posa */
+  const freezeAt = 1;
+  try {
+    const mod = await import(`./scene-approach-3d.js?v=${APP_VERSION}`);
+    edit3dHandle = mod.playApproach3D({
+      modelUrl: `${modelPath}${v}`,
+      worldUrl: theme.approachWorld ? `${theme.approachWorld}${v}` : '',
+      roomEmptyUrl: theme.approachRoomEmpty ? `${theme.approachRoomEmpty}${v}` : '',
+      roomWallUrl: theme.approachRoomWall ? `${theme.approachRoomWall}${v}` : '',
+      targetEl: chassis,
+      freezeAt,
+      editPose: true,
+      pose: edit3dPoseDraft,
+      preset: theme.approachPreset || 'soggiorno',
+      photoAspect: theme.approachPhotoAspect || 0,
+      onPoseChange: (p) => { edit3dPoseDraft = p; },
+      getFace: readGameplayFaceState,
+      onFail: () => {
+        flash('3D NON DISPONIBILE', true);
+        setEdit3dOn(false);
+      }
+    });
+    flash(`MODIFICA 3D · ${String(theme.name || '').toUpperCase()}`, true);
+    return true;
+  } catch (e) {
+    flash('3D NON DISPONIBILE', true);
+    return false;
+  }
+}
+
+function stopEdit3dSession(save) {
+  if (save && edit3dThemeId) {
+    const pose = edit3dHandle?.getPose?.() || edit3dPoseDraft;
+    if (pose) {
+      writeApproach3dPose(edit3dThemeId, pose);
+      flash('POSA 3D SALVATA', true);
+    }
+  }
+  try { edit3dHandle?.stop?.(); } catch (e) { /* ignore */ }
+  edit3dHandle = null;
+  edit3dThemeId = '';
+  edit3dPoseDraft = null;
+  if (chassis) {
+    chassis.style.opacity = '1';
+    chassis.style.filter = 'none';
+  }
+  try { applySceneBg(); } catch (e) { /* ignore */ }
+}
+
+function setEdit3dOn(on) {
+  const want = Boolean(on);
+  if (want === edit3dOn) {
+    syncEdit3dUi();
+    return;
+  }
+  if (want) {
+    if (!currentEditable3dTheme()) {
+      flash('SCEGLI TEMA 3D', true);
+      syncEdit3dUi();
+      return;
+    }
+    if (displayEditOn) setDisplayEditOn(false);
+    edit3dOn = true;
+    syncEdit3dUi();
+    startEdit3dSession().then((ok) => {
+      if (!ok) {
+        edit3dOn = false;
+        syncEdit3dUi();
+      }
+    });
+    return;
+  }
+  stopEdit3dSession(true);
+  edit3dOn = false;
+  syncEdit3dUi();
+  scheduleRemoteState();
+}
+
+document.getElementById('btnEdit3dToggle')?.addEventListener('click', (event) => {
+  event.stopPropagation();
+  playKeyClick();
+  setEdit3dOn(!edit3dOn);
+});
+
+document.getElementById('btnEdit3dSave')?.addEventListener('click', (event) => {
+  event.stopPropagation();
+  playKeyClick();
+  if (!edit3dOn) return;
+  setEdit3dOn(false);
+});
 
 document.getElementById('btnEditDisplayToggle')?.addEventListener('click', (event) => {
   event.stopPropagation();
@@ -9990,7 +13779,8 @@ function currentApproach3dTheme() {
 }
 
 function canRunBgAnimationIdle() {
-  if (!bgAnimationOn || radioSkinId !== 'vintage50') return false;
+  if (!bgAnimationOn) return false;
+  if (edit3dOn) return false;
   if (bgAnimCarouselOn) return approach3dThemes().length > 0;
   return Boolean(currentApproach3dTheme());
 }
@@ -10009,6 +13799,8 @@ function restoreBgAnimCarouselHome() {
   if (bgAnimCarouselHomeId === null) return;
   const home = bgAnimCarouselHomeId;
   bgAnimCarouselHomeId = null;
+  clearPoseNicheLock();
+  clearClassicLive3dFace();
   if (home === bgThemeId) {
     applySceneBg();
     return;
@@ -10039,7 +13831,7 @@ function noteBgAnimationActivity() {
   if (!bgAnimationOn) return;
   if (Date.now() < bgAnimIgnoreActivityUntil) return;
   /* Il 3D è in volo anche prima di onReady: il frame del signal non deve spegnerlo. */
-  if (sceneApproach3dHandle) return;
+  if (approachInFlight || sceneApproach3dHandle) return;
   if (radio?.classList.contains('is-scene-approaching') || radio?.classList.contains('is-scene-arriving')) return;
   if (bgAnimCarouselRunning || bgAnimCarouselTimer) {
     abortBgAnimCarousel();
@@ -10093,11 +13885,26 @@ function playSceneApproachAsync(theme) {
     try {
       playSceneApproach(theme, { onComplete: finish });
     } catch (e) {
+      try { stopSceneApproach(); } catch (err) { /* ignore */ }
+      if (chassis) {
+        chassis.style.opacity = '1';
+        chassis.style.filter = 'none';
+      }
       finish();
       return;
     }
-    /* Safety se onComplete non arriva (modello nuovo più pesante) */
-    window.setTimeout(finish, 32000);
+    /* Safety: sblocca carosello e ripristina radio se il 3D resta appeso (soggiorno). */
+    window.setTimeout(() => {
+      if (done) return;
+      try { sceneApproach3dHandle?.stop?.(); } catch (e) { /* ignore */ }
+      try { stopSceneApproach(); } catch (e) { /* ignore */ }
+      radio?.classList.remove('is-scene-approaching', 'is-scene-arriving');
+      if (chassis) {
+        chassis.style.opacity = '1';
+        chassis.style.filter = 'none';
+      }
+      finish();
+    }, 18000);
   });
 }
 
@@ -10105,8 +13912,9 @@ function orderedCarouselThemes() {
   const all = approach3dThemes();
   if (!all.length) return [];
   const curIdx = all.findIndex((t) => t.id === bgThemeId);
-  if (curIdx <= 0) return all.slice();
-  return all.slice(curIdx).concat(all.slice(0, curIdx));
+  /* Sempre dal SUCCESSIVO: non rifare subito lo stesso tema. */
+  const start = curIdx < 0 ? 0 : (curIdx + 1) % all.length;
+  return all.slice(start).concat(all.slice(0, start));
 }
 
 async function runBgAnimCarousel() {
@@ -10121,14 +13929,19 @@ async function runBgAnimCarousel() {
   bgAnimIgnoreActivityUntil = Date.now() + 400;
 
   for (let i = 0; i < themes.length; i += 1) {
-    if (bgAnimCarouselAbort || !bgAnimationOn || radioSkinId !== 'vintage50') break;
+    if (bgAnimCarouselAbort || !bgAnimationOn) break;
     const theme = themes[i];
     bgThemeId = theme.id;
-    applySceneBg();
     bgAnimIgnoreActivityUntil = Date.now() + 500;
     await playSceneApproachAsync(theme);
     if (bgAnimCarouselAbort || !bgAnimationOn) break;
     if (i < themes.length - 1) {
+      if (chassis) {
+        chassis.style.transition = 'none';
+        chassis.style.opacity = '1';
+        chassis.style.filter = 'none';
+      }
+      radio?.classList.remove('is-scene-approaching', 'is-scene-arriving');
       await waitBgAnimCarouselGap(bgAnimCarouselGapMs());
     }
   }
@@ -10150,6 +13963,7 @@ async function runBgAnimCarousel() {
 function runScheduledBgAnimation() {
   if (!canRunBgAnimationIdle()) return;
   const busy =
+    approachInFlight ||
     Boolean(radio?.classList.contains('is-scene-approaching')) ||
     Boolean(radio?.classList.contains('is-scene-arriving')) ||
     isMonitorSettingsOpen() ||
@@ -10184,7 +13998,6 @@ function syncAnimationUi() {
   const carLab = document.getElementById('animCarouselToggleLab');
   const hint = document.getElementById('animationHint');
   const active = Boolean(bgAnimationOn);
-  const onV50 = radioSkinId === 'vintage50';
   const has3d = Boolean(currentApproach3dTheme());
   const any3d = approach3dThemes().length > 0;
 
@@ -10204,9 +14017,7 @@ function syncAnimationUi() {
   });
   if (hint) {
     if (!active) {
-      hint.textContent = 'Su Vintage 50, con sfondi 3D. Toccare la radio azzera il conteggio.';
-    } else if (!onV50) {
-      hint.textContent = 'ON: passa a Vintage 50.';
+      hint.textContent = 'Con sfondi 3D (Soggiorno / Falegname). Toccare la radio azzera il conteggio.';
     } else if (bgAnimCarouselOn && any3d) {
       hint.textContent = `ON + carrellata: dopo ${bgAnimationSec}s idle, tutte le scene 3D con ${bgAnimCarouselSec}s tra loro.`;
     } else if (!has3d) {
@@ -10267,6 +14078,61 @@ function openAnimationPane(on, opts = {}) {
   }
   scheduleRemoteState();
 }
+
+function paintUiFxPane() {
+  const slider = document.getElementById('uiFxVolSlider');
+  const readout = document.getElementById('uiFxVolReadout');
+  const pct = Math.round(uiFxLevel() * 100);
+  if (slider && Number(slider.value) !== pct) slider.value = String(pct);
+  if (readout) readout.textContent = `${pct}%`;
+}
+
+function openUiFxPane(on, opts = {}) {
+  const pane = document.getElementById('monitorUiFxPane');
+  if (!pane) return;
+  if (on) {
+    paintUiFxPane();
+    showSettingsPage('sounds', { dir: opts.dir || 'forward', instant: opts.instant });
+    paintSettingsFocus();
+  } else {
+    showSettingsPage('home2', { dir: opts.dir || 'back', instant: opts.instant });
+    paintSettingsFocus();
+  }
+  scheduleRemoteState();
+}
+
+(() => {
+  const slider = document.getElementById('uiFxVolSlider');
+  const minus = document.getElementById('btnUiFxMinus');
+  const plus = document.getElementById('btnUiFxPlus');
+  if (slider && slider.dataset.bound !== '1') {
+    slider.dataset.bound = '1';
+    slider.addEventListener('input', () => {
+      setUiFxVol(Number(slider.value) / 100, { quiet: true });
+    });
+    slider.addEventListener('change', () => {
+      setUiFxVol(Number(slider.value) / 100, { preview: true });
+    });
+  }
+  const stepFx = (delta) => {
+    const next = Math.round(uiFxLevel() * 100) + delta;
+    setUiFxVol(clamp(next, 0, 100) / 100, { preview: true });
+  };
+  if (minus && minus.dataset.bound !== '1') {
+    minus.dataset.bound = '1';
+    minus.addEventListener('click', (event) => {
+      event.stopPropagation();
+      stepFx(-1);
+    });
+  }
+  if (plus && plus.dataset.bound !== '1') {
+    plus.dataset.bound = '1';
+    plus.addEventListener('click', (event) => {
+      event.stopPropagation();
+      stepFx(1);
+    });
+  }
+})();
 
 document.getElementById('btnAnimationToggle')?.addEventListener('click', (event) => {
   event.stopPropagation();
@@ -10473,8 +14339,32 @@ syncAnimationUi();
 prepareRadioSkinCarousel();
 window.setTimeout(() => { try { warmVintageSkin(); } catch (e) { /* ignore */ } }, 500);
 
-bgThemeId = readBgThemeId();
+bgThemeId = resolveBgThemeIdForSkin(readBgThemeId());
+try { persistBgThemeId(); } catch (e) { /* ignore */ }
+loadFalegFreezeFromStorage();
+try { warmFalegnameBgMemory(); } catch (e) { /* ignore */ }
+/* Avvio: freeze fisso all’arrivo (+ radio), poi upgrade 3D. Animazione solo dal timer. */
+loadSoggiornoFreezeFromStorage();
 applySceneBg();
+try { paintBgThemeList(); } catch (e) { /* ignore */ }
+{
+  const bootTheme = BG_THEMES.find((t) => t.id === bgThemeId);
+  if (bootTheme?.approachWorld) {
+    /* Radio sempre visibile anche al primo boot: mai salone vuoto senza radio. */
+    applyStableApproachBridge(bootTheme);
+    /* Non rubare banda a salotto.glb durante il boot: preload altri sfondi dopo. */
+    try { bootParkedSceneWorld({ keepChassisVisible: true }); } catch (e) { /* ignore */ }
+    window.setTimeout(() => { try { preloadApproach3DAssets(); } catch (e) { /* ignore */ } }, 3500);
+  }
+}
+/* Dopo decode HQ: riapplica il framing di fine-animazione (non il vuoto intero). */
+warmFalegnameBgMemory()
+  .catch(() => {})
+  .then(() => {
+    if (bgThemeId === 'banco-falegname') {
+      try { restoreFalegFreezeCss(); } catch (e) { /* ignore */ }
+    }
+  });
 syncBgAnimationSchedule();
 window.addEventListener('resize', scheduleFullscreenFit, { passive: true });
 window.addEventListener('orientationchange', scheduleFullscreenFit, { passive: true });
@@ -11020,6 +14910,7 @@ function openAlarmEditor(on, opts = {}) {
     if (sound) sound.value = normalizeAlarmSoundId(alarmDraft.soundId);
     bindAlarmWheelInteractions();
     paintAlarmWheels();
+    paintAlarmSoundPicker();
     syncAlarmModeUi();
     const dir = opts.dir || (settingsPage === 'stations' ? 'back' : 'forward');
     showSettingsPage('alarm', { dir, instant: opts.instant });
@@ -11695,7 +15586,7 @@ function settingsNeighbor(dir) {
   const forward = dir === 'forward';
   /* home2: orizzontale avanti no; indietro (sx→dx) esce dal menu */
   if (settingsPage === 'home2') return forward ? null : '__close__';
-  if (settingsPage === 'radios' || settingsPage === 'editDisplay' || settingsPage === 'animation') {
+  if (settingsPage === 'radios' || settingsPage === 'editDisplay' || settingsPage === 'animation' || settingsPage === 'sounds') {
     return forward ? null : 'home2';
   }
   if (forward) {
@@ -11743,6 +15634,7 @@ function prepareSettingsPeek(id) {
     if (sound) sound.value = normalizeAlarmSoundId(alarmDraft.soundId);
     bindAlarmWheelInteractions();
     paintAlarmWheels();
+    paintAlarmSoundPicker();
     syncAlarmModeUi();
     return;
   }
@@ -11763,6 +15655,9 @@ function prepareSettingsPeek(id) {
     return;
   }
   if (id === 'bg') paintBgThemeList();
+  if (id === 'sounds') {
+    paintUiFxPane();
+  }
 }
 
 function settingsForward(opts = {}) {
@@ -11888,6 +15783,10 @@ function settingsBack(opts = {}) {
     openAnimationPane(false, { dir: 'back', instant });
     return;
   }
+  if (settingsPage === 'sounds') {
+    openUiFxPane(false, { dir: 'back', instant });
+    return;
+  }
   if (settingsPage === 'home2') {
     openHome2Pane(false, { dir: 'down', instant });
     return;
@@ -11953,6 +15852,7 @@ function settingsEnter() {
   else if (btn.dataset.set === 'radio') openRadiosPane(true);
   else if (btn.dataset.set === 'editDisplay') openEditDisplayPane(true);
   else if (btn.dataset.set === 'animation') openAnimationPane(true);
+  else if (btn.dataset.set === 'sounds') openUiFxPane(true);
   else if (btn.dataset.radio !== undefined) selectRadioSkin(btn.dataset.radio || '');
 }
 
@@ -12190,6 +16090,9 @@ function settingsEnter() {
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     if (panel.classList.contains('is-finger-snap')) return;
     if (event.target.closest?.('.alarm-wheel, #alarmWheels')) return;
+    /* Bordo display: lascia passare lo switch radio anche a impostazioni aperte */
+    const vw = window.innerWidth || document.documentElement.clientWidth || 0;
+    if (event.clientX <= SKIN_SLIDE_EDGE || event.clientX >= vw - SKIN_SLIDE_EDGE) return;
     tracking = true;
     axis = null;
     dragging = false;
@@ -12212,6 +16115,8 @@ function settingsEnter() {
     if (event.target.closest?.('.alarm-wheel, #alarmWheels')) return;
     const t = event.touches?.[0];
     if (!t) return;
+    const vw = window.innerWidth || document.documentElement.clientWidth || 0;
+    if (t.clientX <= SKIN_SLIDE_EDGE || t.clientX >= vw - SKIN_SLIDE_EDGE) return;
     tracking = true;
     axis = null;
     dragging = false;
@@ -12598,75 +16503,120 @@ let idleCountdownTimer = 0;
 /* Standby idle: SOLO schermo (mai setPower off). Radio resta accesa. */
 let idleStandbyActive = false;
 let idleStandbyWasPlaying = false;
-/* TV: a schermo spento il WebView pausa <video> → audio passa allo stream radio */
+/* TV standby: tieni VIVO l’audio del <video> (stessa canzone), niente salto al canale radio */
 let idleStandbyVideoHandoff = false;
+let idleStandbyAudioUrl = '';
+let idleStandbyHandoffToken = 0;
 let idleStandbyAudioKeepTimer = 0;
+let idleStandbyVideoPauseBound = false;
+
+function onTvStandbyVideoPause() {
+  if (!idleStandbyVideoHandoff || !idleStandbyActive) return;
+  if (!state.power || state.stopped || castUi.casting || !isTvMode()) return;
+  try {
+    if (stationVideo?.dataset?.url) {
+      const p = stationVideo.play();
+      if (p) p.catch(() => {});
+    }
+  } catch (e) { /* ignore */ }
+}
+
+function bindTvStandbyVideoPause() {
+  if (!stationVideo || idleStandbyVideoPauseBound) return;
+  stationVideo.addEventListener('pause', onTvStandbyVideoPause);
+  idleStandbyVideoPauseBound = true;
+}
+
+function unbindTvStandbyVideoPause() {
+  if (!stationVideo || !idleStandbyVideoPauseBound) return;
+  stationVideo.removeEventListener('pause', onTvStandbyVideoPause);
+  idleStandbyVideoPauseBound = false;
+}
 
 function stopIdleStandbyAudioKeepAlive() {
   window.clearTimeout(idleStandbyAudioKeepTimer);
   idleStandbyAudioKeepTimer = 0;
 }
 
-/* Android: a schermo off l’AudioContext può sospendersi — riprendi finché soft-standby */
+function keepTvVideoAudioAlive() {
+  if (!stationVideo || !isTvMode() || !state.power || state.stopped || castUi.casting) return;
+  try {
+    muteTabletAudio(true);
+    if (engine.ready) engine.silence();
+    stationVideo.muted = false;
+    setStationVideoGain();
+    videoAudioLatched = true;
+    try { stationVideo.disablePictureInPicture = true; } catch (e) { /* ignore */ }
+    if (stationVideo.paused && stationVideo.dataset.url) {
+      try { if (hlsPlayer) hlsPlayer.startLoad(-1); } catch (e) { /* ignore */ }
+      const p = stationVideo.play();
+      if (p) p.catch(() => {});
+    }
+    armMediaPlaybackSession();
+    updateMediaSession();
+    /* Il <video> può riaccendere lo schermo: riafferma nero + keepCpu ogni tick */
+    if (idleStandbyActive) assertSoftStandbyScreenOff();
+  } catch (e) { /* ignore */ }
+}
+
+/* Android: a schermo off riprendi audio — TV = stesso <video>, radio = stream audio */
 function startIdleStandbyAudioKeepAlive() {
-  stopIdleStandbyAudioKeepAlive();
+  window.clearTimeout(idleStandbyAudioKeepTimer);
+  idleStandbyAudioKeepTimer = 0;
   const tick = () => {
     if (!idleStandbyActive || !state.power || state.stopped || castUi.casting) {
       stopIdleStandbyAudioKeepAlive();
       return;
     }
     try {
-      if (engine.ctx?.state === 'suspended') engine.ctx.resume().catch(() => {});
-      const url = engine.currentUrl || state.locked?.url || nearest().station?.url;
-      if (url) {
-        engine.play(url);
-        engine.setMix(1, 0);
-        engine.setVolume(state.volume / 10);
+      if (isTvMode()) {
+        keepTvVideoAudioAlive();
+      } else {
+        if (engine.ctx?.state === 'suspended') engine.ctx.resume().catch(() => {});
+        const station = state.locked || nearest().station;
+        const url = idleStandbyAudioUrl || engine.currentUrl || station?.url;
+        if (url && !/\.m3u8(\?|#|$)/i.test(url)) {
+          const needPlay = engine.currentUrl !== url || audio.paused || Boolean(audio.error);
+          if (needPlay) engine.play(url);
+          engine.setMix(1, 0);
+          engine.setVolume(state.volume / 10);
+        }
+        armMediaPlaybackSession();
+        updateMediaSession();
       }
-      armMediaPlaybackSession();
-      updateMediaSession();
     } catch (e) { /* ignore */ }
-    idleStandbyAudioKeepTimer = window.setTimeout(tick, 2500);
+    idleStandbyAudioKeepTimer = window.setTimeout(tick, isTvMode() ? 700 : 1800);
   };
-  idleStandbyAudioKeepTimer = window.setTimeout(tick, 350);
+  idleStandbyAudioKeepTimer = window.setTimeout(tick, 250);
 }
 
 function handoffTvAudioForStandby() {
   if (!isTvMode() || !state.power || state.stopped || castUi.casting) return;
-  const station = state.locked || nearest().station;
-  const url = station?.url;
-  if (!url) return;
   idleStandbyVideoHandoff = true;
-  try { stationVideo?.pause(); } catch (e) { /* ignore */ }
-  if (videoAudioLatched) {
-    try {
-      stationVideo.muted = true;
-      stationVideo.volume = 0;
-    } catch (e) { /* ignore */ }
-    videoAudioLatched = false;
-  }
-  muteTabletAudio(false);
-  try {
-    engine.start();
-    if (engine.ctx?.state === 'suspended') engine.ctx.resume().catch(() => {});
-    engine.play(url);
-    engine.setMix(1, 0);
-    engine.setVolume(state.volume / 10);
-    armMediaPlaybackSession();
-    updateMediaSession();
-  } catch (e) { /* ignore */ }
+  idleStandbyAudioUrl = '';
+  idleStandbyHandoffToken += 1;
+  /* NON passare al canale radio: continua la stessa canzone dal <video> */
+  bindTvStandbyVideoPause();
+  keepTvVideoAudioAlive();
   startIdleStandbyAudioKeepAlive();
 }
 
 function restoreTvAudioAfterStandby() {
+  idleStandbyHandoffToken += 1;
+  idleStandbyAudioUrl = '';
   stopIdleStandbyAudioKeepAlive();
+  unbindTvStandbyVideoPause();
   if (!idleStandbyVideoHandoff) return;
   idleStandbyVideoHandoff = false;
   if (!isTvMode() || !state.power || state.stopped || castUi.casting) return;
-  try { engine.silence(); } catch (e) { /* ignore */ }
+  /* Riprendi/aggancia il video se l’OS l’aveva messo in pausa a schermo off */
   const url = stationVideo?.dataset?.url || stationVideoUrl(state.locked) || holdVideoUrl;
   if (!url) return;
-  playStationVideo(url);
+  if (stationVideo?.paused || stationVideo?.ended || stationVideo?.error) {
+    playStationVideo(url);
+  } else {
+    latchVideoAudio(true);
+  }
 }
 
 function formatIdleCountdown(ms) {
@@ -12758,11 +16708,18 @@ function clearIdleDimUi() {
   try { window.MyTunerNative?.restoreBrightness?.(); } catch (e) { /* ignore */ }
 }
 
+function assertSoftStandbyScreenOff() {
+  /* Schermo nero + via keep-on; keepCpu mantiene l’audio (anche video TV) */
+  try { window.MyTunerNative?.keepAwake?.(false); } catch (e) { /* ignore */ }
+  try { window.MyTunerNative?.setBrightness?.(0); } catch (e) { /* ignore */ }
+  const keepCpu = Boolean(state.power && !state.stopped);
+  try { window.MyTunerNative?.allowStandby?.({ keepCpu }); } catch (e) { /* ignore */ }
+}
+
 function syncNativeKeepAwake() {
-  /* Soft-standby: spegne schermo; keepCpu solo se radio ancora in play */
+  /* Soft-standby: spegne schermo; keepCpu solo se radio/video ancora in play */
   if (idleStandbyActive && !pendingDisplayWake) {
-    const keepCpu = Boolean(state.power && !state.stopped);
-    try { window.MyTunerNative?.allowStandby?.({ keepCpu }); } catch (e) { /* ignore */ }
+    assertSoftStandbyScreenOff();
     return;
   }
   /* Tieni schermo acceso durante dim/timer (anche a radio spenta), finché non è standby */
@@ -12780,6 +16737,7 @@ function leaveIdleStandby(opts = {}) {
   stopRemoteGuard();
   idleStandbyWasPlaying = false;
   restoreTvAudioAfterStandby();
+  try { ensureSceneBgAfterResume(); } catch (e) { /* ignore */ }
   if (remoteLinked) syncRemoteWakeLock();
   paintIdleCountdowns();
   scheduleRemoteState();
@@ -12796,18 +16754,17 @@ function enterIdleStandby() {
   idleStandbyWasPlaying = Boolean(state.power && !state.stopped);
   idleStandbyActive = true;
   radio?.classList.add('is-idle-standby');
+  /* PRIMA spegni lo schermo: passa subito all’audio continuo (TV → stream radio gemello) */
   if (state.power && !state.stopped) {
-    /* TV: audio sul <video> → handoff allo stream radio a schermo off */
-    handoffTvAudioForStandby();
-    if (!idleStandbyVideoHandoff && !castUi.casting) {
+    if (isTvMode()) handoffTvAudioForStandby();
+    else if (!castUi.casting) startIdleStandbyAudioKeepAlive();
+    if (!idleStandbyVideoHandoff && isTvMode() && !castUi.casting) {
       startIdleStandbyAudioKeepAlive();
     }
   }
   releaseScreenAwake();
-  /* Nero + togli keep-on (nativo). keepCpu solo con audio attivo. */
-  try { window.MyTunerNative?.setBrightness?.(0.01); } catch (e) { /* ignore */ }
-  const keepCpu = Boolean(state.power && !state.stopped);
-  try { window.MyTunerNative?.allowStandby?.({ keepCpu }); } catch (e) { /* ignore */ }
+  /* Nero pieno + togli keep-on; audio video/radio resta con keepCpu */
+  assertSoftStandbyScreenOff();
   syncNativeKeepAwake();
   if (remoteLinked) startRemoteGuard();
   paintIdleCountdowns();
@@ -13218,6 +17175,8 @@ function onTabletResume() {
     bumpIdleActivity();
     return;
   }
+  /* Anche senza soft-standby: GPU può aver perso lo sfondo 3D → foto */
+  try { ensureSceneBgAfterResume(); } catch (e) { /* ignore */ }
   if (pendingDisplayWake) {
     completeRemotePowerOn('visible');
     return;
@@ -13292,6 +17251,10 @@ document.addEventListener('visibilitychange', () => {
     bumpIdleActivity();
     return;
   }
+  /* Schermo off in TV: aggancia SUBITO lo stream radio (prima di qualsiasi altro lavoro) */
+  if (state.power && !state.stopped && !castUi.casting && isTvMode()) {
+    try { handoffTvAudioForStandby(); } catch (e) { /* ignore */ }
+  }
   /* App in uscita (long-press Power): niente standby schermo, ma guard sì (per riaprirla) */
   const exiting = performance.now() < remoteExitGuardUntil;
   /* Schermo nascosto: passa a standby-schermo (on/off). Non ripristinare luminosità
@@ -13303,6 +17266,14 @@ document.addEventListener('visibilitychange', () => {
   } else {
     clearIdlePowerTimers();
     if (!idleStandbyActive) clearIdleDimUi();
+    /* Già in soft-standby: riafferma keep-alive audio */
+    if (idleStandbyActive && state.power && !state.stopped && !castUi.casting) {
+      if (isTvMode()) {
+        try { handoffTvAudioForStandby(); } catch (e) { /* ignore */ }
+      } else {
+        startIdleStandbyAudioKeepAlive();
+      }
+    }
   }
   /* Schermo spento: tieni presenza remote (anche con radio ancora ON in idle-standby) */
   if (remoteLinked && (!state.power || pendingDisplayWake || idleStandbyActive)) {
@@ -13311,7 +17282,10 @@ document.addEventListener('visibilitychange', () => {
   }
   if (shouldHoldRemoteWake()) ensureScreenAwakeHeld();
 });
-window.addEventListener('pageshow', onTabletResume);
+window.addEventListener('pageshow', (ev) => {
+  /* Al primo caricamento normale ev.persisted è false: evita di rilanciare bootParkedSceneWorld 2 volte. */
+  if (ev?.persisted) onTabletResume();
+});
 window.addEventListener('online', onNetworkOnline);
 window.addEventListener('offline', onNetworkOffline);
 paintOnlineStatus();
@@ -13653,3 +17627,502 @@ try {
 } catch (e) { /* ignore */ }
 
 window.setTimeout(() => ensureRemotePushSubscription(), 1200);
+
+/* =========================================================================
+   CLASSIC 70/80 — EQUALIZZATORE GRAFICO A 10 LEVETTE A TENDINA SULLO SPETTRO
+   Swipe giù sullo spettro = scende da sopra | Swipe su = sale da sotto.
+   Con lo stesso swipe (su o giù) sulle maniglie/bordi si richiude sullo spettro.
+   ========================================================================= */
+(function initClassicGraphicEq() {
+  const specEl = document.getElementById('specPanel');
+  const curtain = document.getElementById('specEqCurtain');
+  const slidersBox = document.getElementById('specEqSliders');
+  const labelsBox = document.getElementById('specEqLabels');
+  const readoutEl = document.getElementById('specEqReadout');
+  if (!specEl || !curtain || !slidersBox || !labelsBox) return;
+
+  const EQ_STORAGE_KEY = 'mytuner-classic-eq-v1';
+  const EQ_MIN = -12;
+  const EQ_MAX = 12;
+  const EQ_BAND_COUNT = SPEC.length; /* 10 bande: 63Hz..16kHz */
+
+  /* Carica stato persistito (o flat 0 dB) */
+  let eqGains = new Array(EQ_BAND_COUNT).fill(0);
+  try {
+    const raw = localStorage.getItem(EQ_STORAGE_KEY);
+    if (raw) {
+      const arr = JSON.parse(raw);
+      if (Array.isArray(arr) && arr.length === EQ_BAND_COUNT) {
+        eqGains = arr.map((v) => {
+          const n = Number(v);
+          if (!Number.isFinite(n)) return 0;
+          return Math.max(EQ_MIN, Math.min(EQ_MAX, Math.round(n * 2) / 2));
+        });
+      }
+    }
+  } catch (e) { /* ignore */ }
+
+  function saveEqGains() {
+    try { localStorage.setItem(EQ_STORAGE_KEY, JSON.stringify(eqGains)); } catch (e) { /* ignore */ }
+  }
+
+  /* Applica curva al motore tono già presente nel grafo audio (senza alterare il grafo Web Audio) */
+  function applyEqToTone() {
+    if (radioSkinId !== '') return;
+    /* Media pesata basse (63..500Hz) e alte (1k..16kHz) */
+    const bassWeights = [0.28, 0.28, 0.22, 0.14, 0.08];
+    const trebleWeights = [0.08, 0.16, 0.26, 0.28, 0.22];
+    let bassDb = 0;
+    let trebleDb = 0;
+    for (let i = 0; i < 5; i += 1) {
+      bassDb += (eqGains[i] || 0) * bassWeights[i];
+      trebleDb += (eqGains[i + 5] || 0) * trebleWeights[i];
+    }
+    const clampTone = (v) => Math.max(-12, Math.min(12, Math.round(v * 10) / 10));
+    state.bass = clampTone(bassDb);
+    state.treble = clampTone(trebleDb);
+    try { engine.setTone(state.bass, state.treble); } catch (e) { /* ignore */ }
+  }
+
+  /* Costruzione 10 colonne slider e 10 etichette allineate 1:1 con #bars / #specLabels */
+  const colNodes = [];
+  const labelNodes = [];
+  slidersBox.innerHTML = '';
+  labelsBox.innerHTML = '';
+
+  SPEC.forEach((band, idx) => {
+    const col = document.createElement('div');
+    col.className = 'eq-col';
+    col.dataset.band = String(idx);
+    col.setAttribute('role', 'slider');
+    col.setAttribute('aria-label', `Banda ${band.label}`);
+    col.setAttribute('aria-valuemin', String(EQ_MIN));
+    col.setAttribute('aria-valuemax', String(EQ_MAX));
+    col.setAttribute('aria-valuenow', String(eqGains[idx]));
+
+    const slot = document.createElement('div');
+    slot.className = 'eq-slot';
+    const glow = document.createElement('div');
+    glow.className = 'eq-glow';
+    slot.appendChild(glow);
+
+    const thumb = document.createElement('div');
+    thumb.className = 'eq-thumb';
+    const led = document.createElement('span');
+    led.className = 'eq-thumb-led';
+    thumb.appendChild(led);
+
+    col.append(slot, thumb);
+    slidersBox.appendChild(col);
+    colNodes.push({ col, slot, glow, thumb });
+
+    const lbl = document.createElement('span');
+    lbl.textContent = band.label;
+    lbl.style.left = `${((idx + 0.5) / EQ_BAND_COUNT) * 100}%`;
+    labelsBox.appendChild(lbl);
+    labelNodes.push(lbl);
+  });
+
+  function paintBand(idx) {
+    const node = colNodes[idx];
+    if (!node) return;
+    const db = eqGains[idx] || 0;
+    const norm = (EQ_MAX - db) / (EQ_MAX - EQ_MIN); /* 0 = +12dB top, 0.5 = 0dB center, 1 = -12dB bottom */
+    const thumbTopPct = 10 + norm * 80;
+    node.thumb.style.top = `${thumbTopPct.toFixed(2)}%`;
+
+    const isBoost = db > 0.25;
+    const isCut = db < -0.25;
+    node.col.classList.toggle('is-boost', isBoost);
+    node.col.classList.toggle('is-cut', isCut);
+    node.col.classList.toggle('is-nonflat', isBoost || isCut);
+    node.col.setAttribute('aria-valuenow', String(db));
+
+    if (isBoost) {
+      const hPct = Math.min(50, (db / EQ_MAX) * 50);
+      node.glow.style.top = `${(50 - hPct).toFixed(2)}%`;
+      node.glow.style.height = `${hPct.toFixed(2)}%`;
+    } else if (isCut) {
+      const hPct = Math.min(50, (-db / EQ_MAX) * 50);
+      node.glow.style.top = '50%';
+      node.glow.style.height = `${hPct.toFixed(2)}%`;
+    } else {
+      node.glow.style.top = '50%';
+      node.glow.style.height = '0%';
+    }
+  }
+
+  function paintAllBands() {
+    for (let i = 0; i < EQ_BAND_COUNT; i += 1) paintBand(i);
+  }
+
+  let readoutTimer = 0;
+  function showReadout(text) {
+    if (!readoutEl) return;
+    readoutEl.textContent = text;
+    curtain.classList.add('is-show-readout');
+    window.clearTimeout(readoutTimer);
+    readoutTimer = window.setTimeout(() => {
+      curtain.classList.remove('is-show-readout');
+    }, 1150);
+  }
+
+  function formatDb(db) {
+    if (Math.abs(db) < 0.05) return '0dB';
+    const s = db > 0 ? '+' : '';
+    return `${s}${Number.isInteger(db) ? db : db.toFixed(1)}`;
+  }
+
+  function setBandGain(idx, rawDb, withReadout = true) {
+    let db = Math.max(EQ_MIN, Math.min(EQ_MAX, rawDb));
+    /* Snap morbido al centro 0 dB (detent meccanico vintage) */
+    if (Math.abs(db) < 0.62) db = 0;
+    else db = Math.round(db * 2) / 2;
+    if (eqGains[idx] === db) return;
+    eqGains[idx] = db;
+    paintBand(idx);
+    saveEqGains();
+    applyEqToTone();
+    if (withReadout) showReadout(formatDb(db));
+  }
+
+  function resetAllBands() {
+    for (let i = 0; i < EQ_BAND_COUNT; i += 1) eqGains[i] = 0;
+    paintAllBands();
+    saveEqGains();
+    applyEqToTone();
+    showReadout('FLAT');
+  }
+
+  paintAllBands();
+  applyEqToTone();
+
+  /* Verifica se l'EQ a tendina è attivabile sullo spettro Classic 70/80 */
+  function eqCanActivate() {
+    if (radioSkinId !== '') return false;
+    if (state.viewMode === 'video') return false;
+    if (typeof isMonitorSettingsOpen === 'function' && isMonitorSettingsOpen()) return false;
+    if (typeof isCastPickerOpen === 'function' && isCastPickerOpen()) return false;
+    if (typeof alarmRinging !== 'undefined' && alarmRinging) return false;
+    if (typeof panelZoomBusy !== 'undefined' && panelZoomBusy) return false;
+    if (document.body.classList.contains('scene-approach-active')) return false;
+    if (panelZoomMode && panelZoomMode !== 'spec') return false;
+    return true;
+  }
+
+  function armSuppressClick(ms = 320) {
+    specEqSuppressClick = true;
+    window.setTimeout(() => { specEqSuppressClick = false; }, ms);
+  }
+
+  function openCurtain(origin = 'top') {
+    specEqOpen = true;
+    specEqDragging = false;
+    curtain.classList.remove('is-dragging');
+    curtain.classList.toggle('is-from-bottom', origin === 'bottom');
+    curtain.style.transform = '';
+    curtain.classList.add('is-open');
+    curtain.setAttribute('aria-hidden', 'false');
+  }
+
+  function closeCurtain(exitDir = 'top', instant = false) {
+    specEqOpen = false;
+    specEqDragging = false;
+    curtain.classList.remove('is-dragging');
+    curtain.classList.toggle('is-from-bottom', exitDir === 'bottom');
+    curtain.style.transform = '';
+    if (instant) {
+      curtain.style.transition = 'none';
+      curtain.classList.remove('is-open');
+      void curtain.offsetWidth;
+      curtain.style.transition = '';
+    } else {
+      curtain.classList.remove('is-open');
+    }
+    curtain.setAttribute('aria-hidden', 'true');
+  }
+
+  /* Chiude la tendina se l'utente passa a TV, cambia skin o apre Impostazioni */
+  const syncVisibilityGuard = () => {
+    if (!specEqOpen && !specEqDragging) return;
+    if (!eqCanActivate()) closeCurtain('top', true);
+  };
+  const guardObs = new MutationObserver(syncVisibilityGuard);
+  const radioNode = document.getElementById('radio');
+  const glassNode = document.getElementById('glass');
+  const monSetNode = document.getElementById('monitorSettings');
+  if (radioNode) guardObs.observe(radioNode, { attributes: true, attributeFilter: ['class'] });
+  if (glassNode) guardObs.observe(glassNode, { attributes: true, attributeFilter: ['class'] });
+  if (monSetNode) guardObs.observe(monSetNode, { attributes: true, attributeFilter: ['class'] });
+
+  /* ---------- Interazione 10 levette (drag verticale + doppio tap reset + rotella) ---------- */
+  let activeFader = null; /* { id, idx, colEl, moved } */
+  const lastTapBand = { idx: -1, time: 0 };
+  let lastTapSideTime = 0;
+
+  function updateBandFromClientY(idx, colEl, clientY) {
+    const r = colEl.getBoundingClientRect();
+    if (!r || r.height < 16) return;
+    /* Corsa utile tra 10% (+12 dB) e 90% (-12 dB) dell'altezza colonna */
+    const yTop = r.top + r.height * 0.10;
+    const ySpan = r.height * 0.80;
+    const norm = Math.max(0, Math.min(1, (clientY - yTop) / ySpan));
+    const db = EQ_MAX - norm * (EQ_MAX - EQ_MIN);
+    setBandGain(idx, db, true);
+  }
+
+  /* Solo la levetta esposta: tap/drag sulla pista o sopra il selettore NON muove il fader
+     (così lo swipe chiude la tendina e torna allo spettro senza spostare i regolatori). */
+  function hitEqThumb(colEl, clientX, clientY) {
+    const thumb = colEl.querySelector('.eq-thumb');
+    if (!thumb) return false;
+    const r = thumb.getBoundingClientRect();
+    if (!r || r.width < 2 || r.height < 2) return false;
+    const padX = Math.max(6, r.width * 0.35);
+    const padY = Math.max(5, r.height * 0.28);
+    return clientX >= (r.left - padX) && clientX <= (r.right + padX)
+      && clientY >= (r.top - padY) && clientY <= (r.bottom + padY);
+  }
+
+  slidersBox.addEventListener('pointerdown', (ev) => {
+    if (!specEqOpen || (ev.pointerType === 'mouse' && ev.button !== 0)) return;
+    const colEl = ev.target.closest('.eq-col');
+    if (!colEl) return;
+    const idx = Number(colEl.dataset.band);
+    if (!Number.isInteger(idx) || idx < 0 || idx >= EQ_BAND_COUNT) return;
+    if (!hitEqThumb(colEl, ev.clientX, ev.clientY)) return;
+
+    ev.preventDefault();
+    ev.stopPropagation();
+
+    const now = performance.now();
+    if (lastTapBand.idx === idx && (now - lastTapBand.time) < 340) {
+      lastTapBand.idx = -1;
+      lastTapBand.time = 0;
+      setBandGain(idx, 0, true);
+      armSuppressClick(260);
+      return;
+    }
+    lastTapBand.idx = idx;
+    lastTapBand.time = now;
+
+    /* Non teletrasportare la levetta al punto di tocco: resta dove è e si muove solo col drag. */
+    activeFader = { id: ev.pointerId, idx, colEl, y0: ev.clientY, moved: false };
+    colEl.classList.add('is-active');
+    labelNodes[idx]?.classList.add('is-active');
+    try { colEl.setPointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
+  });
+
+  slidersBox.addEventListener('pointermove', (ev) => {
+    if (!activeFader || ev.pointerId !== activeFader.id) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (Math.abs(ev.clientY - activeFader.y0) > 4) activeFader.moved = true;
+    updateBandFromClientY(activeFader.idx, activeFader.colEl, ev.clientY);
+  });
+
+  function endFaderDrag(ev) {
+    if (!activeFader || (ev && ev.pointerId !== activeFader.id)) return;
+    const { idx, colEl, id } = activeFader;
+    activeFader = null;
+    colEl.classList.remove('is-active');
+    labelNodes[idx]?.classList.remove('is-active');
+    try { colEl.releasePointerCapture(id); } catch (e) { /* ignore */ }
+    armSuppressClick(260);
+  }
+
+  slidersBox.addEventListener('pointerup', endFaderDrag);
+  slidersBox.addEventListener('pointercancel', endFaderDrag);
+
+  /* Rotella del mouse sulle singole levette (regolazione fine su desktop) */
+  slidersBox.addEventListener('wheel', (ev) => {
+    if (!specEqOpen) return;
+    const colEl = ev.target.closest('.eq-col');
+    if (!colEl) return;
+    const idx = Number(colEl.dataset.band);
+    if (!Number.isInteger(idx)) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const step = ev.deltaY < 0 ? 1 : -1;
+    setBandGain(idx, (eqGains[idx] || 0) + step, true);
+  }, { passive: false });
+
+  /* ---------- Gesture a tendina bidirezionale (swipe giù da sopra / swipe su da sotto) ---------- */
+  let curtainDrag = null;
+  /* { id, mode: 'open' | 'close', x0, y0, lastY, lastT, vy, h, origin, locked, gripRole } */
+
+  function pointInSpec(x, y) {
+    const r = specEl.getBoundingClientRect();
+    return r && r.width > 12 && r.height > 12 &&
+      x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+  }
+
+  document.addEventListener('pointerdown', (ev) => {
+    if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+    if (curtainDrag || activeFader) return;
+
+    /* 1. Tendina CHIUSA → swipe verticale sullo spettro per aprirla da sopra o da sotto */
+    if (!specEqOpen) {
+      if (!eqCanActivate()) return;
+      if (ev.target.closest('#btnSpecSettings, .monitor-settings, .monitor-cast, .alarm-ring-panel')) return;
+      if (!pointInSpec(ev.clientX, ev.clientY)) return;
+      const r = specEl.getBoundingClientRect();
+      curtainDrag = {
+        id: ev.pointerId,
+        mode: 'open',
+        x0: ev.clientX,
+        y0: ev.clientY,
+        lastY: ev.clientY,
+        lastT: performance.now(),
+        vy: 0,
+        h: Math.max(60, r.height),
+        origin: 'top',
+        locked: false,
+        gripRole: ''
+      };
+      return;
+    }
+
+    /* 2. Tendina APERTA → swipe su/giù su maniglie, etichette, fascia, pista o sfondo
+       (solo la levetta `.eq-thumb` blocca lo swipe e regola il guadagno) */
+    if (!curtain.contains(ev.target)) return;
+    const colHit = ev.target.closest('.eq-col');
+    if (colHit && hitEqThumb(colHit, ev.clientX, ev.clientY)) return;
+    const gripEl = ev.target.closest('[data-eq-grip]');
+    const gripRole = gripEl ? (gripEl.dataset.eqGrip || '') : 'bg';
+    const r = specEl.getBoundingClientRect();
+    curtainDrag = {
+      id: ev.pointerId,
+      mode: 'close',
+      x0: ev.clientX,
+      y0: ev.clientY,
+      lastY: ev.clientY,
+      lastT: performance.now(),
+      vy: 0,
+      h: Math.max(60, r.height),
+      origin: 'top',
+      locked: false,
+      gripRole
+    };
+  }, true);
+
+  document.addEventListener('pointermove', (ev) => {
+    const d = curtainDrag;
+    if (!d || ev.pointerId !== d.id) return;
+
+    const dx = ev.clientX - d.x0;
+    const dy = ev.clientY - d.y0;
+    const now = performance.now();
+    const dt = Math.max(1, now - d.lastT);
+    d.vy = (ev.clientY - d.lastY) / dt; /* px/ms */
+    d.lastY = ev.clientY;
+    d.lastT = now;
+
+    if (!d.locked) {
+      /* Se l'utente sta trascinando orizzontalmente (es. swipe impostazioni), cedi subito */
+      if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.08) {
+        curtainDrag = null;
+        return;
+      }
+      if (Math.abs(dy) < 9 || Math.abs(dy) < Math.abs(dx) * 1.15) return;
+
+      d.locked = true;
+      specEqDragging = true;
+      /* Se lo spettro era in modalità zoom, evita che panelZoomGesture interpreti lo swipe come uscita */
+      if (typeof panelZoomGesture !== 'undefined' && panelZoomGesture && panelZoomGesture.mode === 'spec') {
+        panelZoomGesture = null;
+      }
+
+      if (d.mode === 'open') {
+        /* Swipe giù → scende da SOPRA | Swipe su → sale da SOTTO */
+        d.origin = dy >= 0 ? 'top' : 'bottom';
+        curtain.classList.toggle('is-from-bottom', d.origin === 'bottom');
+        curtain.classList.add('is-dragging');
+        curtain.setAttribute('aria-hidden', 'false');
+      } else {
+        curtain.classList.add('is-dragging');
+      }
+    }
+
+    ev.preventDefault();
+
+    if (d.mode === 'open') {
+      if (d.origin === 'top') {
+        const yPx = Math.max(-d.h, Math.min(0, -d.h + dy));
+        curtain.style.transform = `translate3d(0, ${yPx.toFixed(1)}px, 0)`;
+      } else {
+        const yPx = Math.max(0, Math.min(d.h, d.h + dy));
+        curtain.style.transform = `translate3d(0, ${yPx.toFixed(1)}px, 0)`;
+      }
+    } else {
+      const yPx = Math.max(-d.h, Math.min(d.h, dy));
+      curtain.style.transform = `translate3d(0, ${yPx.toFixed(1)}px, 0)`;
+    }
+  }, { passive: false, capture: true });
+
+  function finishCurtainDrag(ev, canceled = false) {
+    const d = curtainDrag;
+    if (!d || (ev && ev.pointerId !== d.id)) return;
+    curtainDrag = null;
+
+    const dy = ev ? (ev.clientY - d.y0) : 0;
+
+    if (!d.locked) {
+      /* Tap semplice quando la tendina è aperta */
+      if (!canceled && d.mode === 'close') {
+        if (d.gripRole === 'top') {
+          closeCurtain('top');
+          armSuppressClick(300);
+        } else if (d.gripRole === 'bottom') {
+          closeCurtain('bottom');
+          armSuppressClick(300);
+        } else if (d.gripRole === 'side') {
+          const now = performance.now();
+          if (now - lastTapSideTime < 360) {
+            lastTapSideTime = 0;
+            resetAllBands();
+            armSuppressClick(260);
+          } else {
+            lastTapSideTime = now;
+          }
+        }
+      }
+      return;
+    }
+
+    specEqDragging = false;
+    curtain.classList.remove('is-dragging');
+    armSuppressClick(340);
+
+    if (canceled) {
+      if (d.mode === 'open') closeCurtain(d.origin);
+      else openCurtain(d.origin);
+      return;
+    }
+
+    const threshold = d.h * 0.22;
+    if (d.mode === 'open') {
+      const progress = d.origin === 'top' ? dy : -dy;
+      const speedMatch = d.origin === 'top' ? d.vy > 0.26 : d.vy < -0.26;
+      if (progress >= threshold || (progress > 14 && speedMatch)) {
+        openCurtain(d.origin);
+      } else {
+        closeCurtain(d.origin);
+      }
+    } else {
+      const absDy = Math.abs(dy);
+      const speedMatch = Math.abs(d.vy) > 0.25 && Math.sign(d.vy) === Math.sign(dy);
+      if (absDy >= threshold || (absDy > 14 && speedMatch)) {
+        /* Esce nella stessa direzione dello swipe: su → esce in alto, giù → esce in basso */
+        closeCurtain(dy < 0 ? 'top' : 'bottom');
+      } else {
+        openCurtain('top');
+      }
+    }
+  }
+
+  document.addEventListener('pointerup', (ev) => finishCurtainDrag(ev, false), true);
+  document.addEventListener('pointercancel', (ev) => finishCurtainDrag(ev, true), true);
+})();
+
+/* v413-restore */

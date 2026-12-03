@@ -13,8 +13,10 @@
 <link rel="icon" href="/icons/icon-192.png" type="image/png" sizes="192x192">
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <meta name="application-name" content="MyTuner">
-<link rel="stylesheet" href="css/radio.css?v=332">
-<link rel="preload" as="image" href="img/bg/banco-falegname.jpg">
+<link rel="stylesheet" href="css/radio.css?v=528">
+<link rel="preload" as="image" href="img/bg/banco-falegname-vuoto.jpg?v=489">
+<link rel="preload" as="image" href="img/bg/banco-falegname-hq.jpg?v=489">
+<link rel="preload" as="image" href="img/bg/banco-falegname-detail-hd.jpg?v=489">
 <link rel="preload" as="image" href="img/skins/vintage-50-face.jpg?v=270">
 <link rel="preload" as="image" href="img/skins/vintage-50-crown.png?v=262">
 <link rel="preload" as="image" href="img/skins/vintage-50-spin.png?v=262" fetchpriority="high">
@@ -22,7 +24,7 @@
 <link rel="preload" as="image" href="img/skins/vintage-50-vol-spin.png?v=261" fetchpriority="high">
 <link rel="preload" as="image" href="img/skins/vintage-50-fm-up.png?v=265" fetchpriority="high">
 <link rel="preload" as="image" href="img/skins/vintage-50-fm-down.png?v=266" fetchpriority="high">
-<link rel="preload" as="image" href="img/skins/classic-7080-thumb.jpg">
+<link rel="preload" as="image" href="img/skins/classic-7080-thumb.jpg?v=523">
 <link rel="manifest" href="manifest.webmanifest">
 <script>
 window.__onGCastApiAvailable = function (isAvailable) {
@@ -52,9 +54,15 @@ window.__onGCastApiAvailable = function (isAvailable) {
 </svg>
 
 <div class="display-edit-banner is-hidden" id="displayEditBanner" aria-live="polite">MODIFICA DISPLAY</div>
+<div class="edit3d-bar is-hidden" id="edit3dBanner" role="toolbar" aria-label="Modifica posizione 3D">
+  <span class="edit3d-bar-title" id="edit3dBannerTitle">MODIFICA POSIZIONE 3D</span>
+  <button type="button" class="edit3d-bar-save" id="btnEdit3dSave">SALVA</button>
+</div>
 <div class="settings-bay-marquee is-hidden" id="settingsBayMarquee" aria-hidden="true"></div>
 <div class="radio" id="radio">
   <div class="chassis">
+    <span class="chassis-foot is-left" aria-hidden="true"><i class="foot-collar"></i><i class="foot-body"></i><i class="foot-ring"></i><i class="foot-pad"></i></span>
+    <span class="chassis-foot is-right" aria-hidden="true"><i class="foot-collar"></i><i class="foot-body"></i><i class="foot-ring"></i><i class="foot-pad"></i></span>
     <div class="vintage-needle-rail" id="vintageNeedleRail" aria-hidden="true"><i id="vintageNeedle"></i></div>
     <canvas class="v50-paint-layer" id="v50Paint" aria-hidden="true"></canvas>
     <i class="v50-dial-shade" id="v50DialShade" aria-hidden="true"></i>
@@ -77,6 +85,20 @@ window.__onGCastApiAvailable = function (isAvailable) {
     <div class="v50-odo" id="v50Odo" aria-hidden="true" aria-label="Orologio">
       <canvas class="v50-odo-canvas" id="v50OdoCanvas" width="556" height="184"></canvas>
     </div>
+    <!-- Controlli dedicati Mini Radio 50 -->
+    <i class="m50-scale-glow" id="mini50ScaleGlow" aria-hidden="true"></i>
+    <i class="m50-signal-led" id="mini50SignalLed" aria-hidden="true" title="Segnale"></i>
+    <div class="m50-needle-rail" id="mini50NeedleRail" aria-hidden="true">
+      <i class="m50-needle" id="mini50Needle" aria-hidden="true"></i>
+    </div>
+    <div class="m50-tone-slider" id="mini50ToneSlider" role="slider" tabindex="0" aria-label="Tono slitta" aria-valuemin="0" aria-valuemax="100" aria-valuenow="62">
+      <i class="m50-tone-thumb" id="mini50ToneThumb" aria-hidden="true"></i>
+    </div>
+    <div class="m50-tone-knob" id="mini50ToneKnob" role="slider" tabindex="0" aria-label="Tono manopola" aria-valuemin="0" aria-valuemax="100" aria-valuenow="62">
+      <div class="m50-tone-spin" id="mini50ToneSpin" aria-hidden="true"></div>
+    </div>
+    <button type="button" class="m50-band-btn is-fm" id="mini50BtnFm" aria-label="Banda FM" aria-pressed="true"></button>
+    <button type="button" class="m50-band-btn is-am" id="mini50BtnAm" aria-label="Banda AM" aria-pressed="false"></button>
     <div class="metal" aria-hidden="true"></div>
     <div class="sheen" aria-hidden="true"></div>
 
@@ -241,6 +263,35 @@ window.__onGCastApiAvailable = function (isAvailable) {
               </div>
               <div class="spec-labels" id="specLabels"></div>
             </div>
+            <div class="spec-eq-curtain" id="specEqCurtain" aria-label="Equalizzatore grafico" aria-hidden="true">
+              <div class="spec-eq-grip is-top" data-eq-grip="top" title="Trascina su o giù per chiudere">
+                <span class="spec-eq-grip-bar" aria-hidden="true"></span>
+              </div>
+              <div class="spec-eq-body">
+                <div class="spec-eq-side" data-eq-grip="side" title="Doppio tap: azzera EQ">
+                  <span class="spec-eq-cap is-top" aria-hidden="true">+12</span>
+                  <span class="spec-eq-title">EQUALIZER</span>
+                  <span class="spec-eq-readout" id="specEqReadout" aria-hidden="true"></span>
+                  <span class="spec-eq-cap is-bot" aria-hidden="true">-12</span>
+                </div>
+                <div class="spec-eq-deck">
+                  <div class="spec-eq-field">
+                    <div class="spec-eq-scale" aria-hidden="true">
+                      <span class="spec-eq-line is-p12"></span>
+                      <span class="spec-eq-line is-p6"></span>
+                      <span class="spec-eq-line is-0"></span>
+                      <span class="spec-eq-line is-m6"></span>
+                      <span class="spec-eq-line is-m12"></span>
+                    </div>
+                    <div class="spec-eq-sliders" id="specEqSliders"></div>
+                  </div>
+                  <div class="spec-eq-labels" id="specEqLabels" data-eq-grip="labels"></div>
+                </div>
+              </div>
+              <div class="spec-eq-grip is-bottom" data-eq-grip="bottom" title="Trascina su o giù per chiudere">
+                <span class="spec-eq-grip-bar" aria-hidden="true"></span>
+              </div>
+            </div>
           </div>
           <div class="speaker-grille" id="speakerGrille" aria-hidden="true">
             <div class="speaker-grille-cloth" aria-hidden="true"></div>
@@ -256,7 +307,7 @@ window.__onGCastApiAvailable = function (isAvailable) {
                 <div class="crt-bezel">
                   <div class="crt-tube">
                     <div class="crt-screen">
-                      <video id="stationVideo" playsinline webkit-playsinline muted autoplay></video>
+                      <video id="stationVideo" playsinline webkit-playsinline muted autoplay crossorigin="anonymous"></video>
                       <canvas class="crt-static" id="crtStatic" aria-hidden="true"></canvas>
                       <div class="crt-hud" id="crtHud" hidden></div>
                       <i class="crt-scan" aria-hidden="true"></i>
@@ -369,17 +420,48 @@ window.__onGCastApiAvailable = function (isAvailable) {
                 </span>
                 <span class="monitor-set-lab">ANIMAZIONE</span>
               </button>
-            </div>
-            <div class="monitor-edit-display settings-page" id="monitorEditDisplayPane" aria-label="Modifica display">
-              <div class="edit-display-title">MODIFICA DISPLAY</div>
-              <p class="edit-display-hint" id="editDisplayHint">Attiva solo da Vintage 50: sposta e ridimensiona il riquadro impostazioni.</p>
-              <button type="button" class="edit-display-toggle" id="btnEditDisplayToggle" aria-pressed="false">
-                <span class="edit-display-toggle-lab" id="editDisplayToggleLab">ATTIVA</span>
+              <button type="button" class="monitor-set-ico-btn" id="btnUiFxSettings" data-set="sounds" role="option" aria-label="Suoni">
+                <span class="monitor-set-ico" aria-hidden="true">
+                  <svg viewBox="0 0 64 64" focusable="false">
+                    <path d="M18 26h10l12-10v32L28 38H18z" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linejoin="round"/>
+                    <path d="M44 24c3.2 3 3.2 13 0 16M50 18c6 6 6 22 0 28" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+                  </svg>
+                </span>
+                <span class="monitor-set-lab">SUONI</span>
               </button>
+            </div>
+            <div class="monitor-edit-display settings-page" id="monitorEditDisplayPane" aria-label="Modifica">
+              <div class="edit-display-title edit-display-page-title">MODIFICA</div>
+              <div class="edit-display-section">
+                <div class="edit-display-title">MODIFICA DISPLAY</div>
+                <p class="edit-display-hint" id="editDisplayHint">Attiva solo da Vintage 50: sposta e ridimensiona il riquadro impostazioni.</p>
+                <button type="button" class="edit-display-toggle" id="btnEditDisplayToggle" aria-pressed="false">
+                  <span class="edit-display-toggle-lab" id="editDisplayToggleLab">ATTIVA</span>
+                </button>
+              </div>
+              <div class="edit-display-sep" aria-hidden="true"></div>
+              <div class="edit-display-section">
+                <div class="edit-display-title">MODIFICA 3D</div>
+                <p class="edit-display-hint" id="edit3dHint">Sul tema 3D scelto in Sfondi: apre l’inizio dell’animazione per posizionare, ruotare e scalare la radio. La posa viene salvata.</p>
+                <button type="button" class="edit-display-toggle" id="btnEdit3dToggle" aria-pressed="false">
+                  <span class="edit-display-toggle-lab" id="edit3dToggleLab">ATTIVA</span>
+                </button>
+                <p class="edit-display-hint edit3d-gestures" id="edit3dGestures">1 dito = sposta sul tavolo · 2 dita apri/chiudi = grandezza · ruota le 2 dita = gira. Resta dritta. SALVA tiene posa e sfondo.</p>
+              </div>
+            </div>
+            <div class="monitor-edit-display settings-page" id="monitorUiFxPane" aria-label="Suoni">
+              <div class="edit-display-title">SUONI</div>
+              <div class="anim-interval-lab" id="uiFxVolLab">VOLUME EFFETTI</div>
+              <div class="ui-fx-step-row" role="group" aria-labelledby="uiFxVolLab">
+                <button type="button" class="ui-fx-step-btn" id="btnUiFxMinus" aria-label="Diminuisci effetti">−</button>
+                <div class="ui-fx-vol-readout" id="uiFxVolReadout" aria-live="polite">50%</div>
+                <button type="button" class="ui-fx-step-btn" id="btnUiFxPlus" aria-label="Aumenta effetti">+</button>
+              </div>
+              <input type="range" class="ui-fx-slider" id="uiFxVolSlider" min="0" max="100" step="1" value="50" aria-labelledby="uiFxVolLab" />
             </div>
             <div class="monitor-edit-display settings-page" id="monitorAnimationPane" aria-label="Animazione">
               <div class="edit-display-title">ANIMAZIONE</div>
-              <p class="edit-display-hint" id="animationHint">Su Vintage 50, con sfondi 3D, ripete l’avvicinamento ogni tanto.</p>
+              <p class="edit-display-hint" id="animationHint">Con sfondi 3D, ripete l’avvicinamento ogni tanto.</p>
               <button type="button" class="edit-display-toggle" id="btnAnimationToggle" aria-pressed="false">
                 <span class="edit-display-toggle-lab" id="animationToggleLab">OFF</span>
               </button>
@@ -405,12 +487,16 @@ window.__onGCastApiAvailable = function (isAvailable) {
             </div>
             <div class="monitor-settings-icons settings-page monitor-radios-page" id="monitorRadiosBody" role="listbox" aria-label="Modelli radio">
               <button type="button" class="monitor-set-ico-btn monitor-radio-card" id="btnRadioClassic" data-radio="" role="option" aria-label="Classic 70/80">
-                <span class="radio-mini-thumb" aria-hidden="true" style="background-image:url('img/skins/classic-7080-thumb.jpg')"></span>
+                <span class="radio-mini-thumb" aria-hidden="true" style="background-image:url('img/skins/classic-7080-thumb.jpg?v=523')"></span>
                 <span class="monitor-set-lab">CLASSIC 70/80</span>
               </button>
               <button type="button" class="monitor-set-ico-btn monitor-radio-card" id="btnRadioVintage50" data-radio="vintage50" role="option" aria-label="Vintage 50">
-                <span class="radio-mini-thumb" aria-hidden="true" style="background-image:url('img/skins/vintage-50-thumb.jpg')"></span>
+                <span class="radio-mini-thumb" aria-hidden="true" style="background-image:url('img/skins/vintage-50-thumb.jpg?v=523')"></span>
                 <span class="monitor-set-lab">VINTAGE 50</span>
+              </button>
+              <button type="button" class="monitor-set-ico-btn monitor-radio-card" id="btnRadioMini50" data-radio="mini50" role="option" aria-label="Mini Radio 50">
+                <span class="radio-mini-thumb" aria-hidden="true" style="background-image:url('img/skins/mini50-thumb.jpg?v=526')"></span>
+                <span class="monitor-set-lab">MINI RADIO 50</span>
               </button>
             </div>
             <div class="monitor-clock-pane settings-page" id="monitorClockPane" aria-label="Clock">
@@ -535,8 +621,10 @@ window.__onGCastApiAvailable = function (isAvailable) {
                 </label>
               </div>
               <div class="monitor-alarm-sound-wrap" id="alarmSoundWrap">
-                <select class="monitor-name-input monitor-alarm-select" id="alarmSoundSelect" aria-label="Suono sveglia">
+                <div class="alarm-sound-picker" id="alarmSoundPicker" role="listbox" aria-label="Suono sveglia"></div>
+                <select class="is-hidden-alarm-sound" id="alarmSoundSelect" aria-hidden="true" tabindex="-1">
                   <option value="leggera">Leggera musicale</option>
+                  <option value="casio">Casio alarm</option>
                 </select>
               </div>
               <div class="monitor-alarm-station-chip is-hidden" id="alarmStationChip" aria-live="polite"></div>
@@ -789,6 +877,6 @@ window.__onGCastApiAvailable = function (isAvailable) {
   </button>
 </div>
 <script src="js/native-bridge.js"></script>
-<script type="module" src="js/main.js?v=332"></script>
+<script type="module" src="js/main.js?v=528"></script>
 </body>
 </html>

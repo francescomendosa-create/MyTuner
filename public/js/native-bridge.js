@@ -79,9 +79,8 @@
           return false;
         }
       }
-      if (!keepCpu) {
-        try { await this.keepAwake(false); } catch (e) { /* ignore */ }
-      }
+      /* Fallback: togli sempre keep-screen-on (anche con audio attivo) */
+      try { await this.keepAwake(false); } catch (e) { /* ignore */ }
       return false;
     },
 
