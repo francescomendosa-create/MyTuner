@@ -1,4 +1,4 @@
-const APP_VERSION = 'v528';
+const APP_VERSION = 'v529';
 /* PROVA Classic 70/80: facciata gameplay live proiettata 3D sul cabinet (false = torna esatto a v446) */
 const CLASSIC_LIVE_FACE_3D = true;
 
@@ -4643,8 +4643,9 @@ try {
   }
 } catch (_) { /* ignore */ }
 
+/* 50% = livello originale degli effetti; 0 = muto; 100% = doppio */
 function uiFxLevel() {
-  return clamp(uiFxVol, 0, 1);
+  return clamp(uiFxVol, 0, 1) * 2;
 }
 
 function setUiFxVol(v, opts = {}) {
@@ -16089,7 +16090,7 @@ function settingsEnter() {
     if (!isMonitorSettingsOpen()) return;
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     if (panel.classList.contains('is-finger-snap')) return;
-    if (event.target.closest?.('.alarm-wheel, #alarmWheels')) return;
+    if (event.target.closest?.('.alarm-wheel, #alarmWheels, #uiFxVolSlider, .ui-fx-slider, .ui-fx-step-btn, .ui-fx-step-row, .ui-fx-track')) return;
     /* Bordo display: lascia passare lo switch radio anche a impostazioni aperte */
     const vw = window.innerWidth || document.documentElement.clientWidth || 0;
     if (event.clientX <= SKIN_SLIDE_EDGE || event.clientX >= vw - SKIN_SLIDE_EDGE) return;
@@ -16112,7 +16113,7 @@ function settingsEnter() {
   panel.addEventListener('touchstart', (event) => {
     if (!isMonitorSettingsOpen()) return;
     if (panel.classList.contains('is-finger-snap')) return;
-    if (event.target.closest?.('.alarm-wheel, #alarmWheels')) return;
+    if (event.target.closest?.('.alarm-wheel, #alarmWheels, #uiFxVolSlider, .ui-fx-slider, .ui-fx-step-btn, .ui-fx-step-row, .ui-fx-track')) return;
     const t = event.touches?.[0];
     if (!t) return;
     const vw = window.innerWidth || document.documentElement.clientWidth || 0;
