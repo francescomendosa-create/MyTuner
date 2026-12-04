@@ -1,4 +1,4 @@
-const APP_VERSION = 'v553';
+const APP_VERSION = 'v559';
 /* PROVA Classic 70/80: facciata gameplay live proiettata 3D sul cabinet (false = torna esatto a v446) */
 const CLASSIC_LIVE_FACE_3D = true;
 
@@ -920,6 +920,67 @@ function armMediaPlaybackSession() {
   } catch (e) { /* ignore */ }
 }
 
+/* iOS: i tasti del volante arrivano solo all’app «in riproduzione».
+   Il suono vero resta sul percorso Web Audio; questo file è silenzio e serve solo a farsi vedere dall’auto. */
+let iosCarRemote = null;
+let iosSilentUrl = '';
+
+function iosSilentWavUrl() {
+  if (iosSilentUrl) return iosSilentUrl;
+  const rate = 8000;
+  const samples = 1600;
+  const dataSize = samples * 2;
+  const buf = new ArrayBuffer(44 + dataSize);
+  const view = new DataView(buf);
+  const ascii = (offset, text) => {
+    for (let i = 0; i < text.length; i += 1) view.setUint8(offset + i, text.charCodeAt(i));
+  };
+  ascii(0, 'RIFF');
+  view.setUint32(4, 36 + dataSize, true);
+  ascii(8, 'WAVE');
+  ascii(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  ascii(36, 'data');
+  view.setUint32(40, dataSize, true);
+  const bytes = new Uint8Array(buf);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
+  iosSilentUrl = `data:audio/wav;base64,${btoa(bin)}`;
+  return iosSilentUrl;
+}
+
+function ensureIosCarNowPlaying() {
+  if (!isIOS || castUi.casting) return;
+  if (!state.power || state.stopped) return;
+  armMediaPlaybackSession();
+  if (!iosCarRemote) {
+    iosCarRemote = document.createElement('audio');
+    iosCarRemote.setAttribute('playsinline', '');
+    iosCarRemote.setAttribute('webkit-playsinline', '');
+    iosCarRemote.loop = true;
+    iosCarRemote.preload = 'auto';
+    iosCarRemote.src = iosSilentWavUrl();
+    document.body.appendChild(iosCarRemote);
+  }
+  try { bindCarMediaControls(); } catch (e) { /* ignore */ }
+  if (iosCarRemote.paused) {
+    const pending = iosCarRemote.play();
+    if (pending) pending.catch(() => {});
+  }
+  updateMediaSession();
+}
+
+function pauseIosCarNowPlaying() {
+  if (!iosCarRemote) return;
+  try { iosCarRemote.pause(); } catch (e) { /* ignore */ }
+}
+
 function updateMediaSession() {
   if (!('mediaSession' in navigator)) return;
   try {
@@ -933,6 +994,13 @@ function updateMediaSession() {
     });
     navigator.mediaSession.playbackState =
       state.power && !state.stopped ? 'playing' : 'paused';
+    if (state.power && !state.stopped) {
+      navigator.mediaSession.setPositionState({
+        duration: 3600,
+        playbackRate: 1,
+        position: 0
+      });
+    }
   } catch (e) { /* ignore */ }
 }
 
@@ -1625,6 +1693,7 @@ function warmIosMediaKeepalive(url) {
   if (!iosBgHandoff) {
     audio.muted = true;
     audio.volume = 0;
+    ensureIosCarNowPlaying();
   }
   if (audio.paused || !same) {
     const pending = audio.play();
@@ -1635,6 +1704,7 @@ function warmIosMediaKeepalive(url) {
 function clearIosBackgroundAudio() {
   iosBgHandoff = false;
   iosBgUrl = '';
+  pauseIosCarNowPlaying();
   /* Solo iOS: su Android non toccare <audio> (rompe il rientro dopo Cast) */
   if (!isIOS) return;
   try { audio.pause(); } catch (e) { /* ignore */ }
@@ -1657,6 +1727,7 @@ function enterIosBackgroundAudio() {
   iosBgUrl = url;
   iosBgHandoff = true;
   armMediaPlaybackSession();
+  pauseIosCarNowPlaying();
   /* Ferma solo lo spettro Web Audio, NON mettere in pause l'<audio> già caldo */
   try { engine.suspendIosSpectrum(); } catch (e) { /* ignore */ }
   audio.muted = false;
@@ -2137,6 +2208,8 @@ function createEngine(media) {
           if (media.getAttribute('src') !== src) media.src = src;
           const pending = media.play();
           if (pending) pending.catch(() => { eng.blocked = true; });
+          try { bindCarMediaControls(); } catch (e) { /* ignore */ }
+          updateMediaSession();
           return;
         }
         if (iosBgHandoff) {
@@ -5651,7 +5724,7 @@ function applyClockTint() {
 }
 
 let casioBeepEl = null;
-function playCasioBeep() {
+function playCasioBeep(level = 0.10) {
   try {
     /* Bip Casio: stesso livello FX degli altri click (non a volume pieno) */
     if (!casioBeepEl) {
@@ -5660,8 +5733,8 @@ function playCasioBeep() {
     }
     casioBeepEl.pause();
     casioBeepEl.currentTime = 0;
-    /* Allineato al livello degli altri FX (click ~0.05): MP3 netto a ~0.10 base */
-    casioBeepEl.volume = clamp(0.10 * uiFxLevel(), 0, 1);
+    /* Orologio 0.10. CH+/CH− più basso, sopra il click già presente */
+    casioBeepEl.volume = clamp(level * uiFxLevel(), 0, 1);
     const p = casioBeepEl.play();
     if (p && typeof p.catch === 'function') p.catch(() => {});
   } catch (_) { /* ignore */ }
@@ -8027,6 +8100,7 @@ function bindChannelStep(btn, dir) {
     event.preventDefault();
     engine.start();
     playKeyClick();
+    playCasioBeep(0.018);
     triggerChFlash();
     didHold = false;
     pressId = event.pointerId;
@@ -8504,8 +8578,9 @@ window.addEventListener('orientationchange', () => {
 });
 
 registerServiceWorker();
-if ('mediaSession' in navigator) {
-  /* Bluetooth auto / auricolari: next/prev = stazioni, play/pause = centrale */
+/* Bluetooth auto / auricolari: next/prev = stazioni, play/pause = centrale */
+function bindCarMediaControls() {
+  if (!('mediaSession' in navigator)) return;
   const bindMedia = (action, handler) => {
     try { navigator.mediaSession.setActionHandler(action, handler); } catch (e) { /* non supportato */ }
   };
@@ -8518,11 +8593,13 @@ if ('mediaSession' in navigator) {
       window.clearTimeout(dwellTimer);
       dwellTimer = window.setTimeout(() => settleTune(), 60);
     }
+    updateMediaSession();
   };
   bindMedia('play', () => {
     armMediaPlaybackSession();
     if (!state.power) return;
     if (state.stopped) toggleStop();
+    ensureIosCarNowPlaying();
   });
   bindMedia('pause', () => {
     if (state.power && !state.stopped) toggleStop();
@@ -8532,10 +8609,11 @@ if ('mediaSession' in navigator) {
   });
   bindMedia('nexttrack', () => mediaStepStation(1));
   bindMedia('previoustrack', () => mediaStepStation(-1));
-  /* Alcune auto mappano +/- su seek invece che next/prev */
+  /* Alcune auto mappano i tasti frequenza su seek invece che sulla traccia */
   bindMedia('seekforward', () => mediaStepStation(1));
   bindMedia('seekbackward', () => mediaStepStation(-1));
 }
+bindCarMediaControls();
 requestAnimationFrame(() => {
   placeTuneBridge();
   requestAnimationFrame(() => {
