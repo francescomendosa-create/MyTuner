@@ -1,4 +1,4 @@
-const APP_VERSION = 'v543';
+const APP_VERSION = 'v553';
 /* PROVA Classic 70/80: facciata gameplay live proiettata 3D sul cabinet (false = torna esatto a v446) */
 const CLASSIC_LIVE_FACE_3D = true;
 
@@ -638,6 +638,18 @@ function tvDial() {
 
 const radio = document.getElementById('radio');
 const chassis = document.querySelector('.chassis');
+
+/* Smartphone landscape: dimensione radio Standard (proporzioni tablet) / Full */
+const PHONE_RADIO_SIZE_KEY = 'mytuner-phone-radio-size-v2';
+const phoneLandscapeMq = window.matchMedia('(orientation: landscape) and (max-height: 520px)');
+let stablePoseTimer = 0;
+let phoneRadioSize = (() => {
+  try {
+    const v = localStorage.getItem(PHONE_RADIO_SIZE_KEY)
+      || (localStorage.getItem('mytuner-classic-phone-size-v1') === 'big' ? 'full' : '');
+    return v === 'full' ? 'full' : 'standard';
+  } catch (e) { return 'standard'; }
+})();
 const dialEl = document.querySelector('.dial');
 const glass = document.getElementById('glass');
 const stationName = document.getElementById('stationName');
@@ -4660,7 +4672,83 @@ function setUiFxVol(v, opts = {}) {
   if (!opts.quiet) scheduleRemoteState();
 }
 
+/*
+  Feedback aptico solo da tocco diretto sullo schermo (mai da telecomando/tastiera).
+  APK Android: effetti di sistema (rispettano «vibrazione al tocco»); web Android: vibrate breve;
+  iPhone web (iOS 18+): switch nativo nascosto. Dispositivi senza motore: nessun effetto.
+*/
+let hapticTouchActive = false;
+let hapticTouchUntil = 0;
+let lastHapticTickAt = 0;
+let iosHapticLabel = null;
+let iosHapticPending = false;
+/* iOS concede l'aptico solo dentro un gesto attivo (touchend/click), non su pointerdown/pointermove */
+document.addEventListener('touchend', () => {
+  if (!iosHapticPending) return;
+  iosHapticPending = false;
+  try { iosHapticTap(); } catch (e) { /* ignore */ }
+}, { capture: true, passive: true });
+window.addEventListener('pointerdown', (e) => {
+  if (e.pointerType !== 'touch') return;
+  hapticTouchActive = true;
+  hapticTouchUntil = performance.now() + 600;
+}, { capture: true, passive: true });
+['pointerup', 'pointercancel'].forEach((type) => {
+  window.addEventListener(type, (e) => {
+    if (e.pointerType !== 'touch') return;
+    hapticTouchActive = false;
+    hapticTouchUntil = performance.now() + 450;
+  }, { capture: true, passive: true });
+});
+
+let lastIosHapticAt = 0;
+function iosHapticTap() {
+  const now = performance.now();
+  if (now - lastIosHapticAt < 150) return;
+  lastIosHapticAt = now;
+  if (!iosHapticLabel) {
+    iosHapticLabel = document.createElement('label');
+    iosHapticLabel.setAttribute('aria-hidden', 'true');
+    iosHapticLabel.style.cssText = 'position:fixed;left:-200px;top:0;width:1px;height:1px;opacity:0;pointer-events:none;overflow:hidden;';
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.setAttribute('switch', '');
+    input.tabIndex = -1;
+    iosHapticLabel.appendChild(input);
+    iosHapticLabel.addEventListener('click', (e) => e.stopPropagation());
+    input.addEventListener('click', (e) => e.stopPropagation());
+    document.body.appendChild(iosHapticLabel);
+  }
+  iosHapticLabel.click();
+}
+
+function haptic(kind = 'tap') {
+  try { if (settingsMirror.replaying) return; } catch (e) { /* non ancora inizializzato */ }
+  const now = performance.now();
+  if (!hapticTouchActive && now > hapticTouchUntil) return;
+  if (kind === 'tick') {
+    if (now - lastHapticTickAt < 38) return;
+    lastHapticTickAt = now;
+  }
+  try {
+    const native = window.Capacitor?.Plugins?.Haptic;
+    if (native?.perform) {
+      native.perform({ kind });
+      return;
+    }
+    if (document.documentElement.classList.contains('is-ios')) {
+      if (navigator.userActivation?.isActive && !hapticTouchActive) iosHapticTap();
+      else if (kind !== 'tick') iosHapticPending = true;
+      return;
+    }
+    if (typeof navigator.vibrate === 'function') {
+      navigator.vibrate(kind === 'tick' ? 6 : (kind === 'confirm' ? 18 : 10));
+    }
+  } catch (e) { /* aptico non essenziale */ }
+}
+
 function playKeyClick() {
+  haptic('tap');
   try {
     engine.start();
     const ac = engine.ctx;
@@ -4864,6 +4952,7 @@ function playRatchetClick() {
     const now = performance.now();
     if (now - lastRatchetAt < 16) return;
     lastRatchetAt = now;
+    haptic('tick');
     engine.start();
     const ac = engine.ctx;
     if (!ac) return;
@@ -5061,7 +5150,10 @@ function setPower(on, opts = {}) {
     try { unbindTvStandbyVideoPause(); } catch (e) { /* ignore */ }
     radio?.classList.remove('is-idle-standby');
     clearV50Glitch();
-    if (!quiet) playPowerOffPop();
+    if (!quiet) {
+      haptic('confirm');
+      playPowerOffPop();
+    }
     try { openMonitorSettings(false); } catch (e) { /* ignore */ }
     try { openCastPicker(false); } catch (e) { /* ignore */ }
     dismissAlarm();
@@ -5102,7 +5194,10 @@ function setPower(on, opts = {}) {
   if (engine.ctx?.state === 'suspended') engine.ctx.resume().catch(() => {});
   engine.setVolume(state.volume / 10);
   engine.setTone(state.bass, state.treble);
-  if (!quiet) playPowerOnHiss();
+  if (!quiet) {
+    haptic('confirm');
+    playPowerOnHiss();
+  }
   if (!quiet && !isIOS && dialFlickNodes().length) {
     armGlassFlickCleanup();
     clearGlassFlickClasses();
@@ -8734,6 +8829,232 @@ function sendSettingsToRemote() {
   } catch (e) { /* ignore */ }
 }
 
+/*
+  Specchio impostazioni per il telecomando: il telecomando mostra il pannello impostazioni VERO
+  (stesso DOM, stesse classi, stesso CSS) e rimanda qui tocchi/gesti, rieseguiti sugli stessi elementi.
+  Qualsiasi nuova impostazione aggiunta a #settingsBay compare da sola sul telecomando.
+*/
+const settingsMirror = {
+  active: false,
+  openedByMirror: false,
+  expireTimer: 0,
+  sendTimer: 0,
+  lastSentAt: 0,
+  lastHtml: '',
+  observer: null,
+  pointers: new Map(),
+  replaying: 0
+};
+
+function settingsMirrorBay() {
+  return document.getElementById('settingsBay');
+}
+
+function serializeSettingsMirror() {
+  const bay = settingsMirrorBay();
+  if (!bay) return null;
+  const clone = bay.cloneNode(true);
+  const srcFields = bay.querySelectorAll('input, select, textarea');
+  const dstFields = clone.querySelectorAll('input, select, textarea');
+  srcFields.forEach((src, i) => {
+    const dst = dstFields[i];
+    if (!dst) return;
+    if (src.tagName === 'SELECT') {
+      [...dst.options].forEach((o, j) => {
+        if (src.options[j]?.selected) o.setAttribute('selected', '');
+        else o.removeAttribute('selected');
+      });
+    } else if (src.type === 'checkbox' || src.type === 'radio') {
+      if (src.checked) dst.setAttribute('checked', '');
+      else dst.removeAttribute('checked');
+    } else if (src.tagName === 'TEXTAREA') {
+      dst.textContent = src.value;
+    } else {
+      dst.setAttribute('value', src.value);
+    }
+  });
+  clone.querySelectorAll('script, video, audio, canvas').forEach((el) => el.remove());
+  const chain = [];
+  let el = bay.parentElement;
+  while (el && el !== document.body) {
+    const cls = [...el.classList].filter((c) => !/^is-idle-|^is-skin-|^is-scene-|^is-live-3d/.test(c));
+    chain.unshift({ tag: el.tagName.toLowerCase(), id: el.id || '', cls: cls.join(' '), theme: el.dataset?.bgTheme || '' });
+    if (el === radio) break;
+    el = el.parentElement;
+  }
+  const r = bay.getBoundingClientRect();
+  return { html: clone.outerHTML, chain, size: { w: Math.round(r.width), h: Math.round(r.height) } };
+}
+
+function sendSettingsMirrorNow() {
+  settingsMirror.sendTimer = 0;
+  if (!settingsMirror.active || !remoteWs || remoteWs.readyState !== WebSocket.OPEN) return;
+  const snap = serializeSettingsMirror();
+  if (!snap) return;
+  const key = `${snap.size.w}x${snap.size.h}|${snap.html}`;
+  if (key === settingsMirror.lastHtml) return;
+  settingsMirror.lastHtml = key;
+  settingsMirror.lastSentAt = performance.now();
+  try {
+    remoteWs.send(JSON.stringify({
+      type: 'settings_dom',
+      html: snap.html,
+      chain: snap.chain,
+      size: snap.size,
+      version: APP_VERSION
+    }));
+  } catch (e) { /* ignore */ }
+}
+
+function scheduleSettingsMirrorSend() {
+  if (!settingsMirror.active || settingsMirror.sendTimer) return;
+  const wait = Math.max(0, 70 - (performance.now() - settingsMirror.lastSentAt));
+  settingsMirror.sendTimer = window.setTimeout(sendSettingsMirrorNow, wait);
+}
+
+function stopSettingsMirror() {
+  if (!settingsMirror.active) return;
+  settingsMirror.active = false;
+  window.clearTimeout(settingsMirror.expireTimer);
+  window.clearTimeout(settingsMirror.sendTimer);
+  settingsMirror.sendTimer = 0;
+  settingsMirror.observer?.disconnect();
+  settingsMirror.pointers.clear();
+  if (settingsMirror.openedByMirror && isMonitorSettingsOpen()) {
+    try { openMonitorSettings(false); } catch (e) { /* ignore */ }
+  }
+  settingsMirror.openedByMirror = false;
+}
+
+function startSettingsMirror() {
+  window.clearTimeout(settingsMirror.expireTimer);
+  /* Il telecomando rinnova ogni pochi secondi: se sparisce, lo specchio si chiude da solo */
+  settingsMirror.expireTimer = window.setTimeout(stopSettingsMirror, 12000);
+  if (!settingsMirror.active) {
+    settingsMirror.active = true;
+    settingsMirror.lastHtml = '';
+    if (!isMonitorSettingsOpen()) {
+      settingsMirror.openedByMirror = true;
+      try { openMonitorSettings(true); } catch (e) { /* ignore */ }
+    }
+    const bay = settingsMirrorBay();
+    if (bay) {
+      if (!settingsMirror.observer) settingsMirror.observer = new MutationObserver(scheduleSettingsMirrorSend);
+      settingsMirror.observer.observe(bay, { subtree: true, childList: true, attributes: true, characterData: true });
+    }
+  }
+  scheduleSettingsMirrorSend();
+}
+
+function resolveSettingsMirrorTarget(v) {
+  const bay = settingsMirrorBay();
+  if (!bay) return null;
+  let el = v?.id ? (bay.querySelector(`#${CSS.escape(String(v.id))}`) || (bay.id === v.id ? bay : null)) : bay;
+  if (!el) el = bay;
+  const path = Array.isArray(v?.path) ? v.path : [];
+  for (const idx of path) {
+    const next = el.children[Number(idx)];
+    if (!next) break;
+    el = next;
+  }
+  return el;
+}
+
+function replaySettingsMirrorPointer(type, el, x, y, pid) {
+  const init = {
+    bubbles: true,
+    cancelable: true,
+    composed: true,
+    clientX: x,
+    clientY: y,
+    pointerId: 7000 + pid,
+    pointerType: 'touch',
+    isPrimary: pid === 0,
+    button: type === 'pointermove' ? -1 : 0,
+    buttons: type === 'pointerup' || type === 'pointercancel' ? 0 : 1
+  };
+  settingsMirror.replaying += 1;
+  try {
+    /* Lo swipe tra pagine ascolta touchstart/move/end, non i pointer da dito */
+    const touch = new Touch({
+      identifier: pid,
+      target: el,
+      clientX: x,
+      clientY: y,
+      pageX: x,
+      pageY: y,
+      screenX: x,
+      screenY: y
+    });
+    const ending = type === 'pointerup' || type === 'pointercancel';
+    const touchType = type === 'pointerdown' ? 'touchstart'
+      : type === 'pointermove' ? 'touchmove'
+        : type === 'pointercancel' ? 'touchcancel' : 'touchend';
+    el.dispatchEvent(new TouchEvent(touchType, {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      touches: ending ? [] : [touch],
+      targetTouches: ending ? [] : [touch],
+      changedTouches: [touch]
+    }));
+  } catch (e) { /* ignore */ }
+  try { el.dispatchEvent(new PointerEvent(type, init)); } catch (e) { /* ignore */ }
+  settingsMirror.replaying -= 1;
+}
+
+function applySettingsMirrorInput(v) {
+  if (!v || typeof v !== 'object') return;
+  startSettingsMirror();
+  const pid = Math.max(0, Math.min(20, Number(v.pid) || 0));
+  const bay = settingsMirrorBay();
+  const bayRect = bay?.getBoundingClientRect();
+  if (v.kind === 'down') {
+    const el = resolveSettingsMirrorTarget(v);
+    if (!el || !bayRect) return;
+    const r = el.getBoundingClientRect();
+    const x = r.left + r.width * clamp(Number(v.fx) || 0, 0, 1);
+    const y = r.top + r.height * clamp(Number(v.fy) || 0, 0, 1);
+    const sx = Number(v.bw) > 0 ? bayRect.width / Number(v.bw) : 1;
+    const sy = Number(v.bh) > 0 ? bayRect.height / Number(v.bh) : 1;
+    settingsMirror.pointers.set(pid, { el, x0: x, y0: y, x, y, sx, sy, moved: false });
+    replaySettingsMirrorPointer('pointerdown', el, x, y, pid);
+    return;
+  }
+  const p = settingsMirror.pointers.get(pid);
+  if (v.kind === 'move' && p) {
+    p.x = p.x0 + (Number(v.dx) || 0) * p.sx;
+    p.y = p.y0 + (Number(v.dy) || 0) * p.sy;
+    if (Math.hypot(p.x - p.x0, p.y - p.y0) > 10) p.moved = true;
+    replaySettingsMirrorPointer('pointermove', p.el, p.x, p.y, pid);
+    return;
+  }
+  if ((v.kind === 'up' || v.kind === 'cancel') && p) {
+    settingsMirror.pointers.delete(pid);
+    if (v.kind === 'cancel') {
+      replaySettingsMirrorPointer('pointercancel', p.el, p.x, p.y, pid);
+      return;
+    }
+    replaySettingsMirrorPointer('pointerup', p.el, p.x, p.y, pid);
+    if (!p.moved && p.el.isConnected) {
+      settingsMirror.replaying += 1;
+      try {
+        p.el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true, clientX: p.x, clientY: p.y }));
+      } catch (e) { /* ignore */ }
+      settingsMirror.replaying -= 1;
+    }
+    return;
+  }
+  if (v.kind === 'value') {
+    const el = resolveSettingsMirrorTarget(v);
+    if (!el || !('value' in el)) return;
+    if (el.type === 'checkbox' || el.type === 'radio') el.checked = Boolean(v.checked);
+    else el.value = String(v.value ?? '');
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+}
+
 function remoteSetAlarm(v) {
   const time = /^\d{2}:\d{2}$/.test(String(v?.time || '')) ? String(v.time) : (alarmSettings?.time || '07:00');
   const [hh, mm] = time.split(':').map(Number);
@@ -9686,7 +10007,92 @@ function abortSceneApproachToStable() {
   } else {
     try { applySceneBg(); } catch (e) { /* ignore */ }
   }
-  try { syncBgAnimationSchedule(); } catch (e) { /* ignore */ }
+  try { syncBgAnimationSchedule({ reset: true }); } catch (e) { /* ignore */ }
+  scheduleStableGameplayPose(80);
+}
+
+/*
+  Posa gameplay canonica: radio al layout CSS naturale (Standard/Full inclusi) e sfondo 3D parcheggiato
+  riallineato a quel rettangolo. Non interviene durante carrellata, slide radio o editor.
+*/
+function ensureStableGameplayPose() {
+  if (!radio || !chassis || document.hidden) return;
+  if (approachInFlight || sceneApproach3dHandle || bgAnimCarouselRunning) return;
+  const c = radio.classList;
+  if (c.contains('is-scene-approaching') || c.contains('is-scene-arriving')) return;
+  if (c.contains('is-skin-sliding') || skinSlide || edit3dOn || displayEditOn) return;
+  if (classicLive3dActive || classicFaceSettled || c.contains('is-live-3d-face')) {
+    try { clearClassicLive3dFace(); } catch (e) { /* ignore */ }
+  }
+  revealBootWorldChassis();
+  try { layoutFullscreenFit(); } catch (e) { /* ignore */ }
+  try { layoutSceneNicheBox(); } catch (e) { /* ignore */ }
+  try { applyPhoneRadioSizeClasses(radio); } catch (e) { /* ignore */ }
+  void chassis.offsetWidth;
+  if (world3dBgAlive()) {
+    const handle = sceneWorldBgHandle;
+    try { handle.recalibrateParked?.(); } catch (e) { /* ignore */ }
+    window.setTimeout(() => {
+      if (sceneWorldBgHandle !== handle || !world3dBgAlive()) return;
+      try { captureWorldParkFreeze(handle); } catch (e) { /* ignore */ }
+    }, 150);
+  }
+  try { placeTuneBridge(); } catch (e) { /* ignore */ }
+}
+
+function scheduleStableGameplayPose(ms = 120) {
+  window.clearTimeout(stablePoseTimer);
+  stablePoseTimer = window.setTimeout(() => {
+    stablePoseTimer = 0;
+    ensureStableGameplayPose();
+  }, ms);
+}
+
+/* Standby / app nascosta: ferma timer e qualsiasi carrellata in corso (torna al fermo). */
+function haltBgAnimationsForStandby() {
+  clearBgAnimationTimer();
+  const carousel = Boolean(bgAnimCarouselRunning || bgAnimCarouselTimer || bgAnimApproachFinish);
+  const approaching = Boolean(
+    approachInFlight || sceneApproach3dHandle
+    || radio?.classList.contains('is-scene-approaching')
+    || radio?.classList.contains('is-scene-arriving')
+  );
+  if (carousel) {
+    try { abortBgAnimCarousel(); } catch (e) { /* ignore */ }
+  }
+  if (approaching || carousel) {
+    try { abortSceneApproachToStable(); } catch (e) { /* ignore */ }
+  }
+}
+
+/* Ritorno: sempre gameplay fermo a schermo; il conteggio animazioni riparte da zero. */
+function resumeGameplayAfterStandby() {
+  if (document.hidden) return;
+  haltBgAnimationsForStandby();
+  scheduleStableGameplayPose(350);
+  try { syncBgAnimationSchedule({ reset: true }); } catch (e) { /* ignore */ }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) haltBgAnimationsForStandby();
+  else resumeGameplayAfterStandby();
+});
+window.addEventListener('pageshow', (ev) => {
+  if (ev?.persisted) resumeGameplayAfterStandby();
+});
+{
+  let lastVw = window.innerWidth;
+  let lastVh = window.innerHeight;
+  const onViewportChange = () => {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    if (w === lastVw && h === lastVh) return;
+    lastVw = w;
+    lastVh = h;
+    scheduleStableGameplayPose(260);
+  };
+  window.addEventListener('resize', onViewportChange, { passive: true });
+  window.addEventListener('orientationchange', onViewportChange, { passive: true });
 }
 
 /* Dopo standby/GPU sleep: se lo sfondo 3D parcheggiato è morto, ripristina (niente JPG obsolete). */
@@ -10123,6 +10529,11 @@ function syncThemeStateOnRadio(theme, opts = {}) {
 
 /* Posiziona la radio dentro lo scomparto dello sfondo (cover + center) */
 function layoutSceneNiche() {
+  layoutSceneNicheBox();
+  syncPhoneRadioSize();
+}
+
+function layoutSceneNicheBox() {
   if (poseNicheLock) return;
   if (!radio) return;
   const theme = BG_THEMES.find((t) => t.id === bgThemeId);
@@ -12475,6 +12886,8 @@ function decorateSkinGhost(ghost, ghostChassis, nextId) {
     });
   }
   syncSkinGhostPower(ghost, ghostChassis, nextId);
+  /* Smartphone: la radio in arrivo nasce già alla misura Standard/Full (niente ridimensionamento al commit). */
+  applyPhoneRadioSizeClasses(ghost);
   /* Classic: linea TUNING→FM già misurata sul ghost (niente ricomposizione al commit). */
   if (!v50 && !m50) {
     void ghostChassis.offsetWidth;
@@ -12522,7 +12935,6 @@ function buildRadioSkinGhost(nextId) {
       clearClassicNicheUiScale(ghost);
     }
   }
-
   const clone = chassis.cloneNode(true);
   clone.querySelectorAll('video, audio').forEach((el) => el.remove());
   clone.querySelectorAll('canvas').forEach((el) => {
@@ -13801,6 +14213,8 @@ function currentApproach3dTheme() {
 function canRunBgAnimationIdle() {
   if (!bgAnimationOn) return false;
   if (edit3dOn) return false;
+  /* Mai animazioni a schermo nascosto o in standby: al ritorno si vede sempre il gameplay fermo. */
+  if (document.hidden || radio?.classList.contains('is-idle-standby')) return false;
   if (bgAnimCarouselOn) return approach3dThemes().length > 0;
   return Boolean(currentApproach3dTheme());
 }
@@ -14491,6 +14905,121 @@ if (window.visualViewport) {
   window.visualViewport.addEventListener('resize', scheduleFullscreenFit, { passive: true });
   window.visualViewport.addEventListener('scroll', scheduleFullscreenFit, { passive: true });
 }
+
+/* ——— Smartphone landscape: dimensione radio Standard / Full (tutte le skin) ——— */
+function phoneRadioSizeApplies(el) {
+  if (!el || !phoneLandscapeMq.matches) return false;
+  const c = el.classList;
+  return !c.contains('is-fit-fullscreen') && !c.contains('is-scene-niche');
+}
+
+/* Durante carrellata / facciata 3D la misura non cambia (la camera è calibrata sul .chassis). */
+function phoneRadioSizeFrozen(el) {
+  const c = el?.classList;
+  return Boolean(c && (c.contains('is-scene-approaching') || c.contains('is-scene-arriving') || c.contains('is-live-3d-face')));
+}
+
+/** Classi di dimensione per una radio (live o ghost dello slide): sincrono, niente ricalcolo dopo. */
+function applyPhoneRadioSizeClasses(el) {
+  if (!el || phoneRadioSizeFrozen(el)) return false;
+  const on = phoneRadioSizeApplies(el);
+  const isClassic = !el.classList.contains('skin-vintage50') && !el.classList.contains('skin-mini50');
+  const small = on && phoneRadioSize === 'standard' && isClassic;
+  const full = on && phoneRadioSize === 'full';
+  const changed = el.classList.contains('is-classic-phone-small') !== small
+    || el.classList.contains('is-phone-full') !== full;
+  if (changed) {
+    el.classList.toggle('is-classic-phone-small', small);
+    el.classList.toggle('is-phone-full', full);
+  }
+  return changed;
+}
+
+function syncPhoneRadioSize() {
+  if (!radio || !applyPhoneRadioSizeClasses(radio)) return;
+  try { placeTuneBridge(); } catch (e) { /* ignore */ }
+  requestAnimationFrame(() => {
+    try { placeTuneBridge(); scheduleMarqueeSync(); } catch (e) { /* ignore */ }
+  });
+  scheduleStableGameplayPose(60);
+}
+
+function setPhoneRadioSize(next) {
+  phoneRadioSize = next === 'full' ? 'full' : 'standard';
+  try { localStorage.setItem(PHONE_RADIO_SIZE_KEY, phoneRadioSize); } catch (e) { /* ignore */ }
+  syncPhoneRadioSize();
+}
+
+let phoneSizePopEl = null;
+function closePhoneSizePop() {
+  phoneSizePopEl?.classList.add('is-hidden');
+}
+function openPhoneSizePop() {
+  if (!phoneSizePopEl) {
+    phoneSizePopEl = document.createElement('div');
+    phoneSizePopEl.className = 'classic-size-pop is-hidden';
+    phoneSizePopEl.innerHTML = `
+      <div class="classic-size-pop-card" role="dialog" aria-label="Dimensione radio">
+        <div class="classic-size-pop-title">Dimensione radio</div>
+        <button type="button" class="classic-size-pop-btn" data-size="standard">Standard</button>
+        <button type="button" class="classic-size-pop-btn" data-size="full">Full</button>
+      </div>`;
+    phoneSizePopEl.addEventListener('click', (event) => {
+      const btn = event.target.closest('[data-size]');
+      if (btn) setPhoneRadioSize(btn.dataset.size);
+      closePhoneSizePop();
+    });
+    document.body.appendChild(phoneSizePopEl);
+  }
+  phoneSizePopEl.querySelectorAll('[data-size]').forEach((b) => {
+    b.classList.toggle('is-on', b.dataset.size === phoneRadioSize);
+  });
+  phoneSizePopEl.classList.remove('is-hidden');
+}
+
+(function initPhoneRadioSize() {
+  if (!radio) return;
+  new MutationObserver(syncPhoneRadioSize).observe(radio, { attributes: true, attributeFilter: ['class'] });
+  phoneLandscapeMq.addEventListener?.('change', syncPhoneRadioSize);
+  window.addEventListener('resize', syncPhoneRadioSize, { passive: true });
+  syncPhoneRadioSize();
+
+  const SKIP = 'button, input, select, textarea, a, [role="slider"], .knob, .knob-slot, .vol-wrap, .band-body, .key-well, .lamp, .spec, .monitor-settings, .monitor-cast, .settings-bay, .alarm-ring-panel, .classic-size-pop';
+  let holdTimer = 0;
+  let sx = 0;
+  let sy = 0;
+  let swallowClick = false;
+  const cancel = () => { window.clearTimeout(holdTimer); holdTimer = 0; };
+  document.addEventListener('pointerdown', (event) => {
+    cancel();
+    if (!phoneRadioSizeApplies(radio) || phoneRadioSizeFrozen(radio) || radio.classList.contains('is-skin-sliding')) return;
+    if (event.target?.closest?.(SKIP)) return;
+    sx = event.clientX;
+    sy = event.clientY;
+    holdTimer = window.setTimeout(() => {
+      holdTimer = 0;
+      if (radio.classList.contains('is-skin-sliding')) return;
+      swallowClick = true;
+      openPhoneSizePop();
+    }, 650);
+  }, true);
+  document.addEventListener('pointermove', (event) => {
+    if (holdTimer && Math.hypot(event.clientX - sx, event.clientY - sy) > 10) cancel();
+  }, true);
+  const release = () => {
+    cancel();
+    if (swallowClick) window.setTimeout(() => { swallowClick = false; }, 400);
+  };
+  document.addEventListener('pointerup', release, true);
+  document.addEventListener('pointercancel', release, true);
+  /* Il click del rilascio dopo la pressione lunga non deve chiudere il popup né toccare la radio */
+  document.addEventListener('click', (event) => {
+    if (!swallowClick) return;
+    swallowClick = false;
+    event.stopPropagation();
+    event.preventDefault();
+  }, true);
+})();
 
 function hideSettingsSubpanes() {
   showSettingsPage('home', { instant: true });
@@ -16857,6 +17386,7 @@ function leaveIdleStandby(opts = {}) {
   idleStandbyWasPlaying = false;
   restoreTvAudioAfterStandby();
   try { ensureSceneBgAfterResume(); } catch (e) { /* ignore */ }
+  scheduleStableGameplayPose(300);
   if (remoteLinked) syncRemoteWakeLock();
   paintIdleCountdowns();
   scheduleRemoteState();
@@ -16873,6 +17403,7 @@ function enterIdleStandby() {
   idleStandbyWasPlaying = Boolean(state.power && !state.stopped);
   idleStandbyActive = true;
   radio?.classList.add('is-idle-standby');
+  try { haltBgAnimationsForStandby(); } catch (e) { /* ignore */ }
   /* PRIMA spegni lo schermo: passa subito all’audio continuo (TV → stream radio gemello) */
   if (state.power && !state.stopped) {
     if (isTvMode()) handoffTvAudioForStandby();
@@ -17613,6 +18144,17 @@ function applyRemoteCommand(action, value) {
       break;
     case 'settings_sync':
       sendSettingsToRemote();
+      break;
+    case 'settings_mirror':
+      if (value) {
+        if (value?.fresh) settingsMirror.lastHtml = '';
+        startSettingsMirror();
+      } else {
+        stopSettingsMirror();
+      }
+      break;
+    case 'settings_input':
+      applySettingsMirrorInput(value);
       break;
     case 'settings_set':
       remoteApplySetting(value);

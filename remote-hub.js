@@ -193,6 +193,8 @@ export class RemoteHub {
     const v = String(value ?? '').toLowerCase();
     if (!a) return false;
     if (a === 'unlink' || a === 'disconnect' || a === 'select' || a === 'reconnect') return false;
+    /* Specchio impostazioni: flusso di gesti, mai push/sveglia */
+    if (a === 'settings_input' || a === 'settings_mirror') return false;
     /* Chiusura app: mai push di sveglia (riaprirebbe l’app appena chiusa) */
     if (a === 'exit') return false;
     if (v === 'off' || v === '0' || v === 'false' || v === 'nag' || v === 'select' || v === 'reconnect') {
@@ -277,6 +279,8 @@ export class RemoteHub {
       }
     }
     if (delivered) return true;
+    /* Gesti dello specchio impostazioni: inutili se rieseguiti dopo */
+    if (action === 'settings_input' || action === 'settings_mirror') return false;
     if (action) this.queueCmd(targetId, payload);
     this.touch(r);
     try {
@@ -425,6 +429,27 @@ export class RemoteHub {
         if (!settings) return;
         const msg = JSON.stringify({ type: 'settings', id, settings });
         if (msg.length > 64000) return;
+        for (const c of this.controls.values()) {
+          if (c.target && c.target !== id) continue;
+          try { c.ws.send(msg); } catch (e) { /* ignore */ }
+        }
+        return;
+      }
+      /* Specchio impostazioni (DOM vero del pannello): solo ai telecomandi collegati, mai salvato */
+      if (data.type === 'settings_dom') {
+        if (typeof data.html !== 'string') return;
+        const msg = JSON.stringify({
+          type: 'settings_dom',
+          id,
+          html: data.html,
+          chain: Array.isArray(data.chain) ? data.chain.slice(0, 12) : [],
+          size: {
+            w: Math.max(0, Math.min(4000, Number(data.size?.w) || 0)),
+            h: Math.max(0, Math.min(4000, Number(data.size?.h) || 0))
+          },
+          version: String(data.version || '').slice(0, 16)
+        });
+        if (msg.length > 600000) return;
         for (const c of this.controls.values()) {
           if (c.target && c.target !== id) continue;
           try { c.ws.send(msg); } catch (e) { /* ignore */ }

@@ -460,6 +460,7 @@ function connect() {
     if (data.type === 'state' && (!selectedId || data.id === selectedId)) paintState(data.state);
     if (data.type === 'stations' && (!selectedId || data.id === selectedId)) onStationsReceived(data);
     if (data.type === 'settings' && (!selectedId || data.id === selectedId)) onSettingsReceived(data);
+    if (data.type === 'settings_dom' && (!selectedId || data.id === selectedId)) onSettingsMirrorDom(data);
     if (data.type === 'error' || data.type === 'info') setStatus(data.message || 'Errore');
   });
   ws.addEventListener('close', () => {
@@ -504,6 +505,31 @@ function nudgeVolume(dir, step = VOL_NUDGE) {
   /* vol_set assoluto: la rondella radio segue in continuo mentre tieni premuto */
   sendCmd('vol_set', Number(next.toFixed(2)));
 }
+
+/* Tasti volume fisici del telefono: un scatto = mezzo punto sulla scala 0–10 della radio */
+const PHONE_VOL_STEP = 0.5;
+let phoneVolAt = 0;
+function onPhoneVolumeKey(event) {
+  const up = event.key === 'AudioVolumeUp' || event.key === 'VolumeUp' || event.code === 'VolumeUp';
+  const down = event.key === 'AudioVolumeDown' || event.key === 'VolumeDown' || event.code === 'VolumeDown';
+  if (!up && !down) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (event.type !== 'keydown') return;
+  const now = performance.now();
+  if (now - phoneVolAt < 70) return;
+  phoneVolAt = now;
+  nudgeVolume(up ? 1 : -1, PHONE_VOL_STEP);
+  releaseVolCurtain();
+}
+document.addEventListener('keydown', onPhoneVolumeKey, true);
+document.addEventListener('keyup', onPhoneVolumeKey, true);
+let phoneVolLocked = false;
+document.addEventListener('pointerdown', () => {
+  if (phoneVolLocked || !navigator.keyboard?.lock) return;
+  phoneVolLocked = true;
+  navigator.keyboard.lock(['VolumeUp', 'VolumeDown']).catch(() => { phoneVolLocked = false; });
+}, { capture: true, passive: true });
 
 function startVolHold(dir) {
   stopVolHold();
@@ -1101,13 +1127,40 @@ function onPowerCancel(event) {
   endPowerGesture(false);
 }
 
+/*
+  Tasti: tap gestito per singolo dito (pointerdown → pointerup sullo stesso tasto).
+  Con un altro dito già giù (es. volume tenuto premuto) il browser non genera il click:
+  così CH±, banda, preset ecc. funzionano in contemporanea a volume e rullo.
+*/
+const BTN_TAP_SLOP = 14;
 document.querySelectorAll('[data-act]').forEach((btn) => {
   const act = btn.getAttribute('data-act');
   /* Frecce tuning: gestite in onTuneUp (tap vs drag) */
   if (btn.classList.contains('dir')) return;
   /* Power: long-press dedicato (non click) */
   if (act === 'power') return;
+  const taps = new Map();
+  let firedAt = 0;
+  btn.addEventListener('pointerdown', (event) => {
+    if (event.button != null && event.button !== 0) return;
+    taps.set(event.pointerId, { x: event.clientX, y: event.clientY });
+  });
+  btn.addEventListener('pointerup', (event) => {
+    const tap = taps.get(event.pointerId);
+    taps.delete(event.pointerId);
+    if (!tap) return;
+    if (Math.abs(event.clientX - tap.x) > BTN_TAP_SLOP || Math.abs(event.clientY - tap.y) > BTN_TAP_SLOP) return;
+    const r = btn.getBoundingClientRect();
+    const inside = event.clientX >= r.left - BTN_TAP_SLOP && event.clientX <= r.right + BTN_TAP_SLOP
+      && event.clientY >= r.top - BTN_TAP_SLOP && event.clientY <= r.bottom + BTN_TAP_SLOP;
+    if (!inside) return;
+    firedAt = performance.now();
+    handleAct(act);
+  });
+  btn.addEventListener('pointercancel', (event) => { taps.delete(event.pointerId); });
+  /* Click da tastiera / accessibilità (o click sintetico dopo il pointerup già gestito) */
   btn.addEventListener('click', () => {
+    if (performance.now() - firedAt < 600) return;
     if (tuneMovedFlag) return;
     handleAct(act);
   });
@@ -1825,16 +1878,99 @@ function openSettingsForRight(pageSide) {
   settingsSwipeLock = false;
   document.body.classList.add('is-station-browser');
   hideStageRemote();
+  settingsBrowser?.classList.add('is-mirror');
   settingsBrowser?.classList.remove('is-hidden');
   settingsBrowser?.setAttribute('aria-hidden', 'false');
-  paintSettingsBrowser();
   sendCmd('settings_sync', 1);
   if (!stationBrowserCache.radio.length) requestStationsSync();
+  startSettingsMirrorRemote();
 }
+
+/*
+  Specchio: le impostazioni del telecomando SONO quelle della radio (DOM + CSS radio in un iframe),
+  così ogni impostazione nuova della radio compare qui senza codice dedicato.
+  La griglia locale a icone quadrate non viene più mostrata.
+*/
+const SETTINGS_MIRROR_KEEPALIVE = 4000;
+let settingsMirrorFrame = null;
+let settingsMirrorReady = false;
+let settingsMirrorLastDom = null;
+let settingsMirrorKeepalive = 0;
+
+function ensureSettingsMirrorFrame() {
+  if (settingsMirrorFrame || !settingsBrowser) return settingsMirrorFrame;
+  const frame = document.createElement('iframe');
+  frame.className = 'settings-mirror-frame';
+  frame.title = 'Impostazioni radio';
+  frame.setAttribute('allow', '');
+  frame.src = '/control/mirror.html?v=77';
+  settingsBrowser.appendChild(frame);
+  settingsMirrorFrame = frame;
+  return frame;
+}
+
+function postSettingsMirrorDom() {
+  if (!settingsMirrorReady || !settingsMirrorLastDom) return;
+  try {
+    settingsMirrorFrame?.contentWindow?.postMessage({
+      type: 'settings_dom',
+      html: settingsMirrorLastDom.html,
+      chain: settingsMirrorLastDom.chain,
+      size: settingsMirrorLastDom.size
+    }, location.origin);
+  } catch (e) { /* ignore */ }
+}
+
+function onSettingsMirrorDom(data) {
+  if (typeof data.html !== 'string') return;
+  settingsMirrorLastDom = data;
+  if (!settingsBrowserOpen) return;
+  ensureSettingsMirrorFrame();
+  settingsBrowser?.classList.add('is-mirror');
+  if (settingsVersion && data.version) settingsVersion.textContent = data.version;
+  postSettingsMirrorDom();
+}
+
+function startSettingsMirrorRemote() {
+  ensureSettingsMirrorFrame();
+  settingsMirrorLastDom = null;
+  sendCmd('settings_mirror', { fresh: true });
+  window.clearInterval(settingsMirrorKeepalive);
+  settingsMirrorKeepalive = window.setInterval(() => {
+    if (!settingsBrowserOpen) return;
+    sendCmd('settings_mirror', 1);
+  }, SETTINGS_MIRROR_KEEPALIVE);
+}
+
+function stopSettingsMirrorRemote() {
+  window.clearInterval(settingsMirrorKeepalive);
+  settingsMirrorKeepalive = 0;
+  settingsBrowser?.classList.remove('is-mirror');
+  sendCmd('settings_mirror', 0);
+}
+
+window.addEventListener('message', (e) => {
+  if (e.origin !== location.origin || !settingsMirrorFrame || e.source !== settingsMirrorFrame.contentWindow) return;
+  const d = e.data;
+  if (!d) return;
+  if (d.type === 'mirror_ready') {
+    settingsMirrorReady = true;
+    if (settingsBrowserOpen) postSettingsMirrorDom();
+    return;
+  }
+  if (d.type === 'mirror_input' && settingsBrowserOpen && d.ev && typeof d.ev === 'object') {
+    sendCmd('settings_input', d.ev);
+    return;
+  }
+  if (d.type === 'mirror_volume') {
+    onPhoneVolumeKey({ key: Number(d.dir) > 0 ? 'VolumeUp' : 'VolumeDown', type: 'keydown', preventDefault() {}, stopPropagation() {} });
+  }
+});
 
 function closeSettingsBrowser() {
   if (!settingsBrowserOpen) return;
   settingsBrowserOpen = false;
+  stopSettingsMirrorRemote();
   try { document.activeElement?.blur?.(); } catch (e) { /* ignore */ }
   settingsBrowser?.classList.add('is-hidden');
   settingsBrowser?.classList.remove('is-tilt-right');

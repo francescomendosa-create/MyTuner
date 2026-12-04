@@ -1,4 +1,4 @@
-const CACHE = 'mytuner-control-v73';
+const CACHE = 'mytuner-control-v77';
 /* Loghi stazioni: cache permanente, sopravvive agli aggiornamenti di versione */
 const LOGO_CACHE = 'mytuner-control-logos-v1';
 const ASSETS = [
@@ -6,6 +6,8 @@ const ASSETS = [
   './index.html',
   './css/control.css',
   './js/control.js',
+  './mirror.html',
+  './js/mirror.js',
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',

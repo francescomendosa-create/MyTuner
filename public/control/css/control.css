@@ -113,6 +113,36 @@ body.is-station-browser .stage {
   align-items: center;
   justify-content: flex-start;
 }
+/* Specchio delle impostazioni radio: pagina vera della radio a tutto schermo */
+.settings-mirror-frame {
+  display: none;
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  background: #020808;
+}
+.settings-browser.is-mirror {
+  gap: 0;
+  padding:
+    env(safe-area-inset-top)
+    env(safe-area-inset-right)
+    env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+  background: #020808;
+}
+.settings-browser.is-mirror > :not(.settings-mirror-frame) {
+  display: none !important;
+}
+.settings-browser.is-mirror > .settings-mirror-frame {
+  display: block;
+}
+@media (orientation: portrait) {
+  /* Ruotato: la cima del telefono (notch) sta a destra del pannello */
+  .settings-browser.is-tilt-right.is-mirror {
+    padding: 0 env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+  }
+}
 .settings-browser .station-browser-hint {
   margin-left: auto;
 }

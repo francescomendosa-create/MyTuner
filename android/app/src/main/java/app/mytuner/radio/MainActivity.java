@@ -43,6 +43,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(RemoteWakePlugin.class);
         registerPlugin(NativeCastPlugin.class);
         registerPlugin(WhatsAppNotifyPlugin.class);
+        registerPlugin(HapticPlugin.class);
         super.onCreate(savedInstanceState);
         installCameraPermissionBridge();
         bindImmersiveListener();

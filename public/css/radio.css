@@ -10801,7 +10801,7 @@ audio {
    Mantiene SEMPRE la struttura orizzontale 2.05:1 con controlli in cqw/cqh della scocca.
    Zero effetto sugli altri temi.
    ========================================================================== */
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .chassis {
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .chassis {
   container-type: size;
   container-name: classic-niche;
   overflow: hidden;
@@ -10819,36 +10819,36 @@ audio {
     0 24px 38px rgba(0, 0, 0, 0.38) !important;
 }
 
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .speaker {
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .speaker {
   display: none !important;
 }
 
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .panel {
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .panel {
   display: grid;
   grid-template-rows: minmax(0, 1.48fr) minmax(0, 1fr);
   gap: 1.8%;
   padding: 2.5% 3.8% 3.4%;
 }
 
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .bezel {
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .bezel {
   padding: clamp(2px, 0.55cqw, 7px);
   padding-right: clamp(11px, 2.5cqw, 30px);
   border-radius: clamp(4px, 0.85cqw, 10px);
 }
 
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .bezel-lip {
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .bezel-lip {
   inset: clamp(1.5px, 0.35cqw, 5px);
   border-radius: clamp(3px, 0.6cqw, 7px);
 }
 
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .settings-btn {
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .settings-btn {
   right: clamp(2px, 0.45cqw, 7px);
   top: clamp(4px, 2.2cqh, 16px);
   width: clamp(9px, 1.65cqw, 20px);
   height: clamp(9px, 1.65cqw, 20px);
 }
 
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .view-btn {
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .view-btn {
   right: clamp(2px, 0.45cqw, 7px);
   bottom: clamp(4px, 2.2cqh, 16px);
   top: auto;
@@ -10856,18 +10856,18 @@ audio {
   height: clamp(9px, 1.65cqw, 20px);
 }
 
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .glass {
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .glass {
   grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.95fr);
   grid-template-rows: minmax(0, 1fr);
 }
 
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .spec {
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .spec {
   border-top: 0;
   border-left: 1px solid rgba(170, 220, 220, 0.08);
 }
 
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .monitor-settings,
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .monitor-cast {
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .monitor-settings,
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .monitor-cast {
   top: 0;
   right: 0;
   bottom: 0;
@@ -10876,13 +10876,13 @@ audio {
   height: 100%;
 }
 
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .dial:not(.is-panel-zoom) {
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .dial:not(.is-panel-zoom) {
   padding: 4.2% 3.4% 4.2% 2.8%;
   gap: 0.26em;
   font-size: clamp(6px, 1.18cqw, 15px);
 }
 
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .dial:not(.is-panel-zoom) .station-logo {
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .dial:not(.is-panel-zoom) .station-logo {
   flex: 0 0 1em;
   width: 1em;
   height: 1em;
@@ -10890,38 +10890,38 @@ audio {
   max-height: 1em;
 }
 
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .dial:not(.is-panel-zoom) .band-tag {
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .dial:not(.is-panel-zoom) .band-tag {
   font-size: 0.92em;
 }
 
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .dial:not(.is-panel-zoom) .readout {
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .dial:not(.is-panel-zoom) .readout {
   --readout-size: clamp(8px, 1.85cqw, 24px);
 }
 
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .dial:not(.is-panel-zoom) .wx-glyph {
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .dial:not(.is-panel-zoom) .wx-glyph {
   width: 1.85em;
   height: 1.85em;
 }
 
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .dial:not(.is-panel-zoom) .wx-city {
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .dial:not(.is-panel-zoom) .wx-city {
   font-size: 0.8em;
 }
 
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .dial:not(.is-panel-zoom) .wx-cond,
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .dial:not(.is-panel-zoom) .wx-date {
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .dial:not(.is-panel-zoom) .wx-cond,
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .dial:not(.is-panel-zoom) .wx-date {
   font-size: 0.65em;
 }
 
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .dial:not(.is-panel-zoom) .dial-foot {
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .dial:not(.is-panel-zoom) .dial-foot {
   width: calc(50% - (var(--readout-size, 12px) * 3.05) - 0.7em);
   max-width: calc(50% - 3.5em);
 }
 
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .spec:not(.is-panel-zoom) .spec-title {
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .spec:not(.is-panel-zoom) .spec-title {
   font-size: clamp(5px, 0.78cqw, 10px);
 }
 
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .controls {
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .controls {
   display: grid;
   width: 100%;
   grid-template-columns: 0.42fr 0.84fr 0.72fr 1.05fr 0.88fr;
@@ -10931,24 +10931,24 @@ audio {
   gap: clamp(2px, 0.72cqw, 10px);
 }
 
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .power-stack,
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .vol-group,
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .meter-group,
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .tune-group,
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .modes {
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .power-stack,
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .vol-group,
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .meter-group,
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .tune-group,
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .modes {
   grid-area: auto;
 }
 
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .group {
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .group {
   gap: clamp(2px, 1.4cqh, 10px);
 }
 
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .ctrl,
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .power-stack .ctrl {
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .ctrl,
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .power-stack .ctrl {
   gap: clamp(1.5px, 0.9cqh, 6px);
 }
 
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .power-stack {
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .power-stack {
   flex-direction: column;
   justify-self: center;
   align-items: center;
@@ -10956,49 +10956,49 @@ audio {
   gap: clamp(3px, 3.2cqh, 22px);
 }
 
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .lamp,
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .power-stack .lamp {
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .lamp,
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .power-stack .lamp {
   --lamp-size: min(5.5cqw, 14cqh, 64px);
   padding: clamp(2px, 0.58cqw, 7px);
   border-radius: clamp(4px, 0.85cqw, 10px);
 }
 
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .vol-wrap,
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .knob-slot {
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .vol-wrap,
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .knob-slot {
   width: min(15cqw, 32cqh, 184px);
 }
 
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .meter-group {
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .meter-group {
   align-self: start;
   width: min(13.6cqw, 29cqh, 164px);
   gap: clamp(2px, 1cqh, 8px);
   padding-top: clamp(1px, 0.5cqh, 6px);
 }
 
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .smeter,
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .radio-clock-slot {
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .smeter,
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .radio-clock-slot {
   padding: clamp(1.5px, 0.4cqw, 5px);
   border-radius: clamp(3px, 0.5cqw, 6px);
 }
 
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .smeter-bezel,
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .casio-clock-bezel,
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .digital-clock-bezel,
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .corona-clock-bezel {
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .smeter-bezel,
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .casio-clock-bezel,
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .digital-clock-bezel,
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .corona-clock-bezel {
   padding: clamp(1px, 0.24cqw, 3px);
 }
 
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .casio-clock-well,
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .corona-clock-panel,
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .digital-clock-panel {
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .casio-clock-well,
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .corona-clock-panel,
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .digital-clock-panel {
   height: clamp(13px, 6.8cqh, 42px);
 }
 
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .casio-clock-lcd {
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .casio-clock-lcd {
   font-size: clamp(7px, 21cqw, 24px);
 }
 
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .modes {
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .modes {
   width: auto;
   flex-direction: column;
   justify-self: center;
@@ -11008,68 +11008,68 @@ audio {
   gap: clamp(2px, 1.8cqh, 12px);
 }
 
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .mode-main {
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .mode-main {
   display: grid;
   grid-template-columns: auto auto;
   justify-items: center;
   gap: clamp(2px, 1.3cqh, 10px) clamp(4px, 1.25cqw, 20px);
 }
 
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .mode-extra {
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .mode-extra {
   display: flex;
   justify-content: center;
   gap: clamp(4px, 1.05cqw, 16px);
 }
 
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .mode {
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .mode {
   flex: 0 0 auto;
   gap: clamp(1px, 0.65cqh, 4px);
 }
 
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .key-well {
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .key-well {
   width: min(3.6cqw, 10cqh, 42px);
 }
 
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .key-well.switch-well {
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .key-well.switch-well {
   width: min(5cqw, 14cqh, 58px);
   height: min(3.6cqw, 10cqh, 42px);
   padding: clamp(1.5px, 0.24cqw, 3px);
 }
 
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .key {
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .key {
   width: min(2.35cqw, 6.5cqh, 28px);
 }
 
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .key.switch {
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .key.switch {
   left: clamp(2px, 0.3cqw, 4px);
   width: min(2.35cqw, 6.5cqh, 28px);
   height: min(2.35cqw, 6.5cqh, 28px);
 }
 
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .key.switch.is-right {
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .key.switch.is-right {
   left: calc(100% - clamp(2px, 0.3cqw, 4px) - min(2.35cqw, 6.5cqh, 28px));
 }
 
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .lbl,
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .power-stack .lbl {
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .lbl,
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .power-stack .lbl {
   font-size: clamp(6px, 1.05cqw, 14px);
   letter-spacing: 0.2em;
   white-space: nowrap;
 }
 
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .lbl.compact,
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .mode .lbl.compact {
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .lbl.compact,
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .mode .lbl.compact {
   font-size: clamp(5px, 0.78cqw, 10.5px);
   letter-spacing: 0.08em;
   white-space: nowrap;
 }
 
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .lbl-row {
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .lbl-row {
   height: clamp(9px, 2.2cqh, 20px);
 }
 
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .vol-nums span,
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:not(.skin-vintage50):not(.skin-mini50) .tune-nums span {
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .vol-nums span,
+:is(.radio, .is-ios .radio):is(.is-classic-niche-uiscale, .is-classic-phone-small):not(.skin-vintage50):not(.skin-mini50) .tune-nums span {
   font-size: clamp(5.5px, 0.92cqw, 12px);
 }
 
@@ -11386,19 +11386,155 @@ audio {
 }
 
 /*
-  Smartphone landscape — Classic 70/80 più piccola della Vintage 50,
-  intera (niente tagli): stesso schema di Vintage (w + h da una sola var).
-  Vintage resta ~88dvh; Classic ~70dvh. Niche / fullscreen invariati.
+  Smartphone landscape — Classic 70/80 in proporzione alla Vintage 50 come sul tablet
+  (Classic ≈ 98% larghezza / 92% altezza della Vintage). Controlli in cqw/cqh della scocca
+  (stesse regole della miniatura Scaffale), quindi niente tagli né deformazioni.
 */
-@media (orientation: landscape) and (max-height: 520px) {
-  .radio:not(.skin-vintage50):not(.skin-mini50):not(.is-fit-fullscreen):not(.is-scene-niche) > .chassis,
-  .is-ios .radio:not(.skin-vintage50):not(.skin-mini50):not(.is-fit-fullscreen):not(.is-scene-niche) > .chassis {
-    --classic-phone-w: min(90vw, calc(70dvh * 2.05));
-    width: var(--classic-phone-w) !important;
-    height: calc(var(--classic-phone-w) / 2.05) !important;
-    max-width: none !important;
-    max-height: none !important;
-    aspect-ratio: auto !important;
+:is(.radio, .is-ios .radio).is-classic-phone-small:not(.skin-vintage50):not(.skin-mini50) > .chassis {
+  --classic-phone-w: calc(min(96vw, 1280px, calc(88dvh * 1.925)) * 0.98);
+  width: var(--classic-phone-w) !important;
+  height: calc(var(--classic-phone-w) / 2.05) !important;
+  max-width: none !important;
+  max-height: none !important;
+  aspect-ratio: auto !important;
+}
+
+/*
+  Smartphone landscape — modalità Full: Vintage 50 e Mini 50 alla stessa misura della Classic 70/80 Full
+  (larghezza della Classic; altezza dal rapporto della foto, niente deformazioni).
+*/
+.radio.is-phone-full {
+  --phone-full-w: min(94vw, calc(78dvh * 2.05));
+}
+@media (orientation: landscape) and (max-height: 480px) {
+  .radio.is-phone-full {
+    --phone-full-w: min(98vw, calc(96dvh * 1.92));
+  }
+  .is-ios .radio.is-phone-full {
+    --phone-full-w: min(
+      calc((100vw - max(6px, env(safe-area-inset-left)) - max(6px, env(safe-area-inset-right))) * 0.98),
+      calc((100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 1.92)
+    );
+  }
+}
+.radio.is-phone-full.skin-vintage50 > .chassis,
+.radio.is-phone-full.skin-vintage50.has-scene-bg > .chassis {
+  width: var(--phone-full-w) !important;
+  height: calc(var(--phone-full-w) * 508 / 978) !important;
+  max-width: none !important;
+  max-height: none !important;
+}
+.radio.is-phone-full.skin-mini50 > .chassis,
+.radio.is-phone-full.skin-mini50.has-scene-bg > .chassis {
+  --m50-h: min(calc(var(--phone-full-w) / 1.92), calc(100dvh - 18px));
+  width: calc(var(--m50-h) * 1024 / 738) !important;
+  height: var(--m50-h) !important;
+  max-width: none !important;
+  max-height: none !important;
+}
+.radio.is-phone-full.skin-mini50[data-bg-theme="soggiorno-chiaro"] > .chassis {
+  --m50-h: min(calc(var(--phone-full-w) / 1.92), calc(100dvh - clamp(52px, 12dvh, 132px) - 4px));
+}
+
+.classic-size-pop {
+  position: fixed;
+  inset: 0;
+  z-index: 9000;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.45);
+}
+.classic-size-pop.is-hidden { display: none !important; }
+.classic-size-pop-card {
+  display: grid;
+  gap: 8px;
+  min-width: min(78vw, 300px);
+  padding: 14px 14px 12px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(10, 22, 20, 0.98), rgba(2, 8, 8, 0.99));
+  box-shadow:
+    inset 0 0 0 1px rgba(80, 160, 140, 0.28),
+    0 12px 28px rgba(0, 0, 0, 0.6);
+  color: #d8f5ee;
+  font-family: var(--label);
+}
+.classic-size-pop-title {
+  text-align: center;
+  font-size: 0.95rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #c9a84e;
+}
+.classic-size-pop-btn {
+  appearance: none;
+  border: 0;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 0.95rem;
+  letter-spacing: 0.06em;
+  color: #d8f5ee;
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(80, 160, 140, 0.22);
+  cursor: pointer;
+}
+.classic-size-pop-btn.is-on {
+  color: #042018;
+  background: linear-gradient(180deg, #9af0b0, #2f9a55);
+}
+
+/* Tablet: pagina Suoni — titolo in alto, due volumi in riquadri distanziati, testi più leggibili */
+@media (min-width: 900px) and (min-height: 600px) and (max-height: 820px) {
+  .monitor-settings .ui-fx-pane {
+    align-content: start !important;
+    gap: 9px !important;
+    padding: 7px 12px 8px !important;
+  }
+  .monitor-settings .ui-fx-pane .edit-display-title {
+    font-size: 0.98rem;
+    letter-spacing: 0.16em;
+    line-height: 1.1;
+    margin: 0 0 1px;
+  }
+  .monitor-settings .ui-fx-block {
+    gap: 2px;
+    padding: 5px 10px 4px;
+    border-radius: 9px;
+    background: rgba(0, 0, 0, 0.28);
+    box-shadow: inset 0 0 0 1px rgba(201, 165, 90, 0.2);
+    box-sizing: border-box;
+  }
+  .monitor-settings .ui-fx-lab {
+    font-size: 0.7rem !important;
+    letter-spacing: 0.12em;
+    line-height: 1.15;
+  }
+  .monitor-settings .ui-fx-step-row {
+    gap: 8px;
+  }
+  .monitor-settings .ui-fx-step-btn {
+    width: 30px;
+    height: 30px;
+    font-size: 1.1rem;
+    border-radius: 8px;
+  }
+  .monitor-settings .ui-fx-vol-readout {
+    font-size: 1.08rem;
+    line-height: 1;
+  }
+  .monitor-settings .ui-fx-track {
+    padding: 3px 2px 0;
+  }
+  .monitor-settings .ui-fx-slider {
+    height: 20px;
+  }
+  .monitor-settings .ui-fx-slider::-webkit-slider-runnable-track {
+    height: 5px;
+  }
+  .monitor-settings .ui-fx-slider::-webkit-slider-thumb {
+    width: 22px;
+    height: 22px;
+    margin-top: -8.5px;
   }
 }
 
