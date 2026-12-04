@@ -118,6 +118,42 @@
       }
     },
 
+    /* Volume media di sistema Android (0–1). Web: null. */
+    async getSystemVolume() {
+      const plugin = global.Capacitor?.Plugins?.RemoteWake;
+      if (!plugin?.getSystemVolume) return null;
+      try {
+        const res = await plugin.getSystemVolume();
+        if (!res?.ok) return null;
+        return {
+          level: Math.max(0, Math.min(1, Number(res.level) || 0)),
+          current: Number(res.current) || 0,
+          max: Number(res.max) || 0
+        };
+      } catch (e) {
+        return null;
+      }
+    },
+
+    async setSystemVolume(level, opts = {}) {
+      const plugin = global.Capacitor?.Plugins?.RemoteWake;
+      if (!plugin?.setSystemVolume) return null;
+      try {
+        const res = await plugin.setSystemVolume({
+          level: Math.max(0, Math.min(1, Number(level) || 0)),
+          showUi: Boolean(opts.showUi)
+        });
+        if (!res?.ok) return null;
+        return {
+          level: Math.max(0, Math.min(1, Number(res.level) || 0)),
+          current: Number(res.current) || 0,
+          max: Number(res.max) || 0
+        };
+      } catch (e) {
+        return null;
+      }
+    },
+
     async registerPushForRemote(sendToHub) {
       if (!this.isNative()) return null;
       const Push = global.Capacitor?.Plugins?.PushNotifications;

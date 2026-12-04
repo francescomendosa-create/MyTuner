@@ -143,12 +143,21 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus) applyImmersiveFullscreen();
+        if (hasFocus) {
+            immersiveHandler.removeCallbacks(rehideSystemBars);
+            /* Tendina chiusa / focus di nuovo qui → nascondi tutto */
+            applyImmersiveFullscreen();
+            immersiveHandler.postDelayed(rehideSystemBars, 80);
+        } else {
+            /* Tendina aperta: cancella eventuali hide in coda */
+            immersiveHandler.removeCallbacks(rehideSystemBars);
+        }
     }
 
     /**
-     * Fullscreen sticky: niente status/nav bar al swipe dai bordi
-     * (prima BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE faceva scendere orologio/data).
+     * Fullscreen: swipe dal bordo alto può aprire la tendina di sistema.
+     * Con la tendina aperta (activity senza focus) non forziamo hide.
+     * Altre comparse transient delle barre si ri-nascondono da sole / al ritorno del focus.
      */
     private void applyImmersiveFullscreen() {
         Window window = getWindow();
@@ -160,8 +169,9 @@ public class MainActivity extends BridgeActivity {
             WindowInsetsControllerCompat c =
                 WindowCompat.getInsetsController(window, window.getDecorView());
             if (c != null) {
-                /* BEHAVIOR_DEFAULT ≈ immersive sticky: le barre non restano aperte col gesto */
-                c.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_DEFAULT);
+                /* Transient: gesto bordo → barre/tendina; poi si ritirano senza restare fisse */
+                c.setSystemBarsBehavior(
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
                 c.hide(WindowInsetsCompat.Type.statusBars() | WindowInsetsCompat.Type.navigationBars());
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -181,22 +191,19 @@ public class MainActivity extends BridgeActivity {
         if (decor == null) return;
         immersiveListenerBound = true;
         ViewCompat.setOnApplyWindowInsetsListener(decor, (v, insets) -> {
-            Insets status = insets.getInsets(WindowInsetsCompat.Type.statusBars());
-            Insets nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars());
             boolean barsPeeking =
                 insets.isVisible(WindowInsetsCompat.Type.statusBars())
-                    || insets.isVisible(WindowInsetsCompat.Type.navigationBars())
-                    || status.top > 0
-                    || nav.bottom > 0
-                    || nav.left > 0
-                    || nav.right > 0;
-            if (barsPeeking) {
-                immersiveHandler.removeCallbacks(rehideSystemBars);
-                /* Ri-nasconde subito + un secondo colpo se il sistema le ripropone */
-                immersiveHandler.post(rehideSystemBars);
-                immersiveHandler.postDelayed(rehideSystemBars, 120);
-                immersiveHandler.postDelayed(rehideSystemBars, 420);
+                    || insets.isVisible(WindowInsetsCompat.Type.navigationBars());
+            immersiveHandler.removeCallbacks(rehideSystemBars);
+            if (!barsPeeking) {
+                return ViewCompat.onApplyWindowInsets(v, insets);
             }
+            /* Tendina QS/notifiche: di solito toglie il focus — non interferire */
+            if (!hasWindowFocus()) {
+                return ViewCompat.onApplyWindowInsets(v, insets);
+            }
+            /* Peek transient (orologio) senza tendina: ripristina fullscreen dopo un attimo */
+            immersiveHandler.postDelayed(rehideSystemBars, 1600);
             return ViewCompat.onApplyWindowInsets(v, insets);
         });
     }

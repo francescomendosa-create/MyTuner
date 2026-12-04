@@ -13,7 +13,7 @@
 <link rel="icon" href="/icons/icon-192.png" type="image/png" sizes="192x192">
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <meta name="application-name" content="MyTuner">
-<link rel="stylesheet" href="css/radio.css?v=529">
+<link rel="stylesheet" href="css/radio.css?v=543">
 <link rel="preload" as="image" href="img/bg/banco-falegname-vuoto.jpg?v=489">
 <link rel="preload" as="image" href="img/bg/banco-falegname-hq.jpg?v=489">
 <link rel="preload" as="image" href="img/bg/banco-falegname-detail-hd.jpg?v=489">
@@ -449,16 +449,29 @@ window.__onGCastApiAvailable = function (isAvailable) {
                 <p class="edit-display-hint edit3d-gestures" id="edit3dGestures">1 dito = sposta sul tavolo · 2 dita apri/chiudi = grandezza · ruota le 2 dita = gira. Resta dritta. SALVA tiene posa e sfondo.</p>
               </div>
             </div>
-            <div class="monitor-edit-display settings-page" id="monitorUiFxPane" aria-label="Suoni">
+            <div class="monitor-edit-display settings-page ui-fx-pane" id="monitorUiFxPane" aria-label="Suoni">
               <div class="edit-display-title">SUONI</div>
-              <div class="anim-interval-lab" id="uiFxVolLab">VOLUME EFFETTI</div>
-              <div class="ui-fx-step-row" role="group" aria-labelledby="uiFxVolLab">
-                <button type="button" class="ui-fx-step-btn" id="btnUiFxMinus" aria-label="Diminuisci effetti">−</button>
-                <div class="ui-fx-vol-readout" id="uiFxVolReadout" aria-live="polite">50%</div>
-                <button type="button" class="ui-fx-step-btn" id="btnUiFxPlus" aria-label="Aumenta effetti">+</button>
+              <div class="ui-fx-block">
+                <div class="anim-interval-lab ui-fx-lab" id="sysVolLab">VOLUME TOTALE</div>
+                <div class="ui-fx-step-row" role="group" aria-labelledby="sysVolLab">
+                  <button type="button" class="ui-fx-step-btn" id="btnSysVolMinus" aria-label="Diminuisci volume totale">−</button>
+                  <div class="ui-fx-vol-readout" id="sysVolReadout" aria-live="polite">—</div>
+                  <button type="button" class="ui-fx-step-btn" id="btnSysVolPlus" aria-label="Aumenta volume totale">+</button>
+                </div>
+                <div class="ui-fx-track">
+                  <input type="range" class="ui-fx-slider" id="sysVolSlider" min="0" max="100" step="1" value="50" aria-labelledby="sysVolLab" />
+                </div>
               </div>
-              <div class="ui-fx-track">
-                <input type="range" class="ui-fx-slider" id="uiFxVolSlider" min="0" max="100" step="1" value="50" aria-labelledby="uiFxVolLab" />
+              <div class="ui-fx-block">
+                <div class="anim-interval-lab ui-fx-lab" id="uiFxVolLab">VOLUME EFFETTI</div>
+                <div class="ui-fx-step-row" role="group" aria-labelledby="uiFxVolLab">
+                  <button type="button" class="ui-fx-step-btn" id="btnUiFxMinus" aria-label="Diminuisci effetti">−</button>
+                  <div class="ui-fx-vol-readout" id="uiFxVolReadout" aria-live="polite">50%</div>
+                  <button type="button" class="ui-fx-step-btn" id="btnUiFxPlus" aria-label="Aumenta effetti">+</button>
+                </div>
+                <div class="ui-fx-track">
+                  <input type="range" class="ui-fx-slider" id="uiFxVolSlider" min="0" max="100" step="1" value="50" aria-labelledby="uiFxVolLab" />
+                </div>
               </div>
             </div>
             <div class="monitor-edit-display settings-page" id="monitorAnimationPane" aria-label="Animazione">
@@ -879,6 +892,6 @@ window.__onGCastApiAvailable = function (isAvailable) {
   </button>
 </div>
 <script src="js/native-bridge.js"></script>
-<script type="module" src="js/main.js?v=529"></script>
+<script type="module" src="js/main.js?v=543"></script>
 </body>
 </html>

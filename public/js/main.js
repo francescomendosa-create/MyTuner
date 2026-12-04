@@ -1,4 +1,4 @@
-const APP_VERSION = 'v529';
+const APP_VERSION = 'v543';
 /* PROVA Classic 70/80: facciata gameplay live proiettata 3D sul cabinet (false = torna esatto a v446) */
 const CLASSIC_LIVE_FACE_3D = true;
 
@@ -4643,9 +4643,11 @@ try {
   }
 } catch (_) { /* ignore */ }
 
-/* 50% = livello originale degli effetti; 0 = muto; 100% = doppio */
+/* UI 0–100: 50% = livello originale effetti; 100% ancora più forte sulla musica */
 function uiFxLevel() {
-  return clamp(uiFxVol, 0, 1) * 2;
+  const v = clamp(uiFxVol, 0, 1);
+  if (v <= 0.5) return v * 2; /* 0→0, 0.5→1 */
+  return 1 + (v - 0.5) * 12; /* 0.5→1, 1.0→7 */
 }
 
 function setUiFxVol(v, opts = {}) {
@@ -5251,12 +5253,17 @@ function bindKnob(el, onDelta, onEnd) {
     last = angle;
     if (Math.abs(delta) < 0.0008) return;
     moved = true;
+    /* Click solo se il valore cambia: a fine corsa volume/tuning niente rumore */
+    const applied = onDelta(delta);
+    if (applied === false) {
+      ratchet = 0;
+      return;
+    }
     ratchet += Math.abs(delta);
     while (ratchet >= STEP) {
       ratchet -= STEP;
       playRatchetClick();
     }
-    onDelta(delta);
   };
 
   const onUp = (event) => {
@@ -6873,18 +6880,22 @@ window.addEventListener('pageshow', () => {
 bindKnob(tuneKnob, (delta) => {
   /* Continuo + fruscio; sensibilità ridotta per centrare meglio le stazioni */
   remoteTuneLeave = null;
+  const before = currentFreq();
   const spec = bandSpec();
   const full = (300 * Math.PI) / 180;
   const span = spec.max - spec.min;
-  setFreq(currentFreq() + (delta / full) * span * 0.16, { drag: true });
+  setFreq(before + (delta / full) * span * 0.16, { drag: true });
+  return Math.abs(currentFreq() - before) > 1e-6;
 }, () => {
   remoteTuneLeave = null;
   settleTune();
 });
 
 bindKnob(volKnob, (delta) => {
+  const before = state.volume;
   const full = (300 * Math.PI) / 180;
-  state.volume = clamp(state.volume + (delta / full) * 10, 0, 10);
+  state.volume = clamp(before + (delta / full) * 10, 0, 10);
+  if (state.volume === before) return false;
   paintVolume({ animate: false });
   if (videoAudioLatched) setStationVideoGain();
   if (castUi.casting) {
@@ -6895,6 +6906,7 @@ bindKnob(volKnob, (delta) => {
   } else if (!videoAudioLatched) {
     engine.setVolume(state.volume / 10);
   }
+  return true;
 }, () => persistFace());
 
 /* Scale FM/AM: niente bindScale.
@@ -6922,8 +6934,10 @@ function resumeZoomVideo() {
 }
 
 function bumpZoomVolume(dir, step = 0.06) {
+  const before = state.volume;
+  state.volume = clamp(before + dir * step, 0, 10);
+  if (state.volume === before) return;
   try { playRatchetClick(); } catch (e) { /* ignore */ }
-  state.volume = clamp(state.volume + dir * step, 0, 10);
   paintVolume();
   if (videoAudioLatched) setStationVideoGain();
   if (castUi.casting) {
@@ -7611,12 +7625,15 @@ tuneKnob.addEventListener('wheel', (event) => {
   engine.start();
   const dir = Math.sign(event.deltaY || event.deltaX);
   if (!dir) return;
-  playRatchetClick();
   remoteTuneLeave = null;
-  if (state.auto) stepStation(dir);
-  else {
+  if (state.auto) {
+    playRatchetClick();
+    stepStation(dir);
+  } else {
+    const before = currentFreq();
     const step = state.band === 'fm' ? 0.1 : 9;
-    setFreq(currentFreq() + dir * step * Math.min(3, Math.abs(event.deltaY) / 80), { drag: true });
+    setFreq(before + dir * step * Math.min(3, Math.abs(event.deltaY) / 80), { drag: true });
+    if (Math.abs(currentFreq() - before) > 1e-6) playRatchetClick();
     window.clearTimeout(dwellTimer);
     dwellTimer = window.setTimeout(() => settleTune(), 90);
   }
@@ -7625,8 +7642,10 @@ tuneKnob.addEventListener('wheel', (event) => {
 volKnob.addEventListener('wheel', (event) => {
   event.preventDefault();
   const dir = Math.sign(event.deltaY);
+  const before = state.volume;
+  state.volume = clamp(before - dir * 0.25, 0, 10);
+  if (state.volume === before) return;
   playRatchetClick();
-  state.volume = clamp(state.volume - dir * 0.25, 0, 10);
   paintVolume({ animate: false });
   if (videoAudioLatched) setStationVideoGain();
   if (castUi.casting) {
@@ -14080,12 +14099,80 @@ function openAnimationPane(on, opts = {}) {
   scheduleRemoteState();
 }
 
+let sysVolUi = 0.5; /* 0–1, volume totale (dispositivo o radio) */
+let sysVolNative = false;
+
+function applyAppMasterVolume(level01) {
+  const before = state.volume;
+  state.volume = clamp(Number(level01) * 10, 0, 10);
+  if (state.volume === before) return;
+  paintVolume({ animate: false });
+  if (videoAudioLatched) setStationVideoGain();
+  if (castUi.casting) {
+    muteTabletAudio(true);
+    setCastVolume(state.volume / 10);
+  } else if (iosBgHandoff) {
+    audio.volume = clamp(state.volume / 10, 0, 1);
+  } else if (!videoAudioLatched) {
+    try { engine.start(); } catch (_) { /* ignore */ }
+    engine.setVolume(state.volume / 10);
+  }
+  persistFace();
+}
+
+function paintSysVolUi() {
+  const slider = document.getElementById('sysVolSlider');
+  const readout = document.getElementById('sysVolReadout');
+  const pct = Math.round(clamp(sysVolUi, 0, 1) * 100);
+  if (slider && Number(slider.value) !== pct) slider.value = String(pct);
+  if (readout) readout.textContent = `${pct}%`;
+}
+
+async function refreshSysVolFromDevice() {
+  try {
+    const native = window.MyTunerNative;
+    if (native?.isNative?.() && native.getSystemVolume) {
+      const res = await native.getSystemVolume();
+      if (res && Number.isFinite(res.level)) {
+        sysVolNative = true;
+        sysVolUi = clamp(res.level, 0, 1);
+        paintSysVolUi();
+        return;
+      }
+    }
+  } catch (_) { /* ignore */ }
+  sysVolNative = false;
+  sysVolUi = clamp(state.volume / 10, 0, 1);
+  paintSysVolUi();
+}
+
+async function setSysVolUi(level01, opts = {}) {
+  const next = clamp(Number(level01) || 0, 0, 1);
+  sysVolUi = next;
+  paintSysVolUi();
+  if (sysVolNative) {
+    try {
+      const res = await window.MyTunerNative?.setSystemVolume?.(next, { showUi: Boolean(opts.showUi) });
+      if (res && Number.isFinite(res.level)) sysVolUi = clamp(res.level, 0, 1);
+      paintSysVolUi();
+    } catch (_) { /* ignore */ }
+  } else {
+    applyAppMasterVolume(next);
+  }
+  if (opts.preview) {
+    try { playKeyClick(); } catch (_) { /* ignore */ }
+  }
+}
+
 function paintUiFxPane() {
   const slider = document.getElementById('uiFxVolSlider');
   const readout = document.getElementById('uiFxVolReadout');
-  const pct = Math.round(uiFxLevel() * 100);
+  /* UI 0–100 = uiFxVol; l’audio usa uiFxLevel() (50% = volume originale) */
+  const pct = Math.round(clamp(uiFxVol, 0, 1) * 100);
   if (slider && Number(slider.value) !== pct) slider.value = String(pct);
   if (readout) readout.textContent = `${pct}%`;
+  paintSysVolUi();
+  refreshSysVolFromDevice();
 }
 
 function openUiFxPane(on, opts = {}) {
@@ -14116,7 +14203,7 @@ function openUiFxPane(on, opts = {}) {
     });
   }
   const stepFx = (delta) => {
-    const next = Math.round(uiFxLevel() * 100) + delta;
+    const next = Math.round(clamp(uiFxVol, 0, 1) * 100) + delta;
     setUiFxVol(clamp(next, 0, 100) / 100, { preview: true });
   };
   if (minus && minus.dataset.bound !== '1') {
@@ -14131,6 +14218,37 @@ function openUiFxPane(on, opts = {}) {
     plus.addEventListener('click', (event) => {
       event.stopPropagation();
       stepFx(1);
+    });
+  }
+
+  const sysSlider = document.getElementById('sysVolSlider');
+  const sysMinus = document.getElementById('btnSysVolMinus');
+  const sysPlus = document.getElementById('btnSysVolPlus');
+  if (sysSlider && sysSlider.dataset.bound !== '1') {
+    sysSlider.dataset.bound = '1';
+    sysSlider.addEventListener('input', () => {
+      setSysVolUi(Number(sysSlider.value) / 100, { quiet: true });
+    });
+    sysSlider.addEventListener('change', () => {
+      setSysVolUi(Number(sysSlider.value) / 100, { showUi: true, preview: true });
+    });
+  }
+  const stepSys = (delta) => {
+    const next = Math.round(clamp(sysVolUi, 0, 1) * 100) + delta;
+    setSysVolUi(clamp(next, 0, 100) / 100, { showUi: true, preview: true });
+  };
+  if (sysMinus && sysMinus.dataset.bound !== '1') {
+    sysMinus.dataset.bound = '1';
+    sysMinus.addEventListener('click', (event) => {
+      event.stopPropagation();
+      stepSys(-1);
+    });
+  }
+  if (sysPlus && sysPlus.dataset.bound !== '1') {
+    sysPlus.dataset.bound = '1';
+    sysPlus.addEventListener('click', (event) => {
+      event.stopPropagation();
+      stepSys(1);
     });
   }
 })();
@@ -16090,7 +16208,7 @@ function settingsEnter() {
     if (!isMonitorSettingsOpen()) return;
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     if (panel.classList.contains('is-finger-snap')) return;
-    if (event.target.closest?.('.alarm-wheel, #alarmWheels, #uiFxVolSlider, .ui-fx-slider, .ui-fx-step-btn, .ui-fx-step-row, .ui-fx-track')) return;
+    if (event.target.closest?.('.alarm-wheel, #alarmWheels, #uiFxVolSlider, #sysVolSlider, .ui-fx-slider, .ui-fx-step-btn, .ui-fx-step-row, .ui-fx-track, .ui-fx-block')) return;
     /* Bordo display: lascia passare lo switch radio anche a impostazioni aperte */
     const vw = window.innerWidth || document.documentElement.clientWidth || 0;
     if (event.clientX <= SKIN_SLIDE_EDGE || event.clientX >= vw - SKIN_SLIDE_EDGE) return;
@@ -16113,7 +16231,7 @@ function settingsEnter() {
   panel.addEventListener('touchstart', (event) => {
     if (!isMonitorSettingsOpen()) return;
     if (panel.classList.contains('is-finger-snap')) return;
-    if (event.target.closest?.('.alarm-wheel, #alarmWheels, #uiFxVolSlider, .ui-fx-slider, .ui-fx-step-btn, .ui-fx-step-row, .ui-fx-track')) return;
+    if (event.target.closest?.('.alarm-wheel, #alarmWheels, #uiFxVolSlider, #sysVolSlider, .ui-fx-slider, .ui-fx-step-btn, .ui-fx-step-row, .ui-fx-track, .ui-fx-block')) return;
     const t = event.touches?.[0];
     if (!t) return;
     const vw = window.innerWidth || document.documentElement.clientWidth || 0;

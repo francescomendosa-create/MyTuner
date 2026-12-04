@@ -1799,24 +1799,41 @@ button {
   line-height: 1.2;
   min-width: 0;
 }
+.ui-fx-pane {
+  gap: clamp(6px, 1.6cqw, 10px) !important;
+  padding: clamp(8px, 2cqw, 12px) !important;
+  overflow: hidden !important;
+  align-content: center !important;
+}
+.ui-fx-block {
+  display: grid;
+  justify-items: stretch;
+  gap: 2px;
+  width: 100%;
+}
+.ui-fx-lab {
+  margin-top: 0 !important;
+  margin-bottom: 0;
+  justify-self: center;
+}
 .ui-fx-step-row {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: clamp(10px, 2.2cqw, 14px);
+  gap: clamp(8px, 1.8cqw, 12px);
   width: 100%;
-  margin: 6px 0 10px;
+  margin: 2px 0 0;
 }
 .ui-fx-step-btn {
   appearance: none;
   border: 0;
   margin: 0;
   cursor: pointer;
-  width: clamp(44px, 10cqw, 52px);
-  height: clamp(44px, 10cqw, 52px);
+  width: clamp(36px, 8cqw, 44px);
+  height: clamp(36px, 8cqw, 44px);
   border-radius: 10px;
   font-family: var(--vfd);
-  font-size: clamp(1.35rem, 3.6cqw, 1.7rem);
+  font-size: clamp(1.15rem, 3.2cqw, 1.45rem);
   line-height: 1;
   color: #f0d78a;
   background: rgba(0, 0, 0, 0.35);
@@ -1830,8 +1847,8 @@ button {
 }
 .ui-fx-track {
   width: 100%;
-  margin: 4px 0 0;
-  padding: 14px 2px;
+  margin: 0;
+  padding: 8px 2px 4px;
   box-sizing: border-box;
   touch-action: none;
 }
@@ -1839,7 +1856,7 @@ button {
   -webkit-appearance: none;
   appearance: none;
   width: 100%;
-  height: 28px;
+  height: 24px;
   margin: 0;
   background: transparent;
   accent-color: #f0d78a;
@@ -1849,7 +1866,7 @@ button {
   outline: none;
 }
 .ui-fx-slider::-webkit-slider-runnable-track {
-  height: 8px;
+  height: 7px;
   border-radius: 999px;
   background: rgba(240, 215, 138, 0.22);
   box-shadow: inset 0 0 0 1px rgba(201, 165, 90, 0.35);
@@ -1857,9 +1874,9 @@ button {
 .ui-fx-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 36px;
-  height: 36px;
-  margin-top: -14px;
+  width: 30px;
+  height: 30px;
+  margin-top: -11.5px;
   border-radius: 50%;
   border: 0;
   background: #f0d78a;
@@ -1869,14 +1886,14 @@ button {
   cursor: pointer;
 }
 .ui-fx-slider::-moz-range-track {
-  height: 8px;
+  height: 7px;
   border-radius: 999px;
   background: rgba(240, 215, 138, 0.22);
   box-shadow: inset 0 0 0 1px rgba(201, 165, 90, 0.35);
 }
 .ui-fx-slider::-moz-range-thumb {
-  width: 36px;
-  height: 36px;
+  width: 30px;
+  height: 30px;
   border: 0;
   border-radius: 50%;
   background: #f0d78a;
@@ -1888,10 +1905,72 @@ button {
 .ui-fx-vol-readout {
   font-family: var(--vfd);
   letter-spacing: 0.08em;
-  font-size: clamp(1.15rem, 3.2cqw, 1.45rem);
+  font-size: clamp(1rem, 2.8cqw, 1.25rem);
   color: #f0d78a;
   text-align: center;
   min-width: 4ch;
+}
+/* Smartphone / pannello stretto: Suoni ultra-compatto */
+@media (max-width: 560px), (max-height: 820px) {
+  .ui-fx-pane {
+    gap: 2px !important;
+    padding: 4px 6px !important;
+  }
+  .ui-fx-pane .edit-display-title {
+    font-size: clamp(0.62rem, 3.2cqw, 0.78rem);
+    letter-spacing: 0.08em;
+    line-height: 1;
+    margin: 0;
+  }
+  .ui-fx-block {
+    gap: 0;
+  }
+  .ui-fx-lab {
+    font-size: clamp(0.46rem, 2.2cqw, 0.56rem) !important;
+    letter-spacing: 0.08em;
+    line-height: 1.1;
+  }
+  .ui-fx-step-row {
+    gap: 4px;
+    margin: 0;
+  }
+  .ui-fx-step-btn {
+    width: 26px;
+    height: 26px;
+    font-size: 0.95rem;
+    border-radius: 7px;
+  }
+  .ui-fx-vol-readout {
+    font-size: clamp(0.78rem, 2.1cqw, 0.92rem);
+    line-height: 1;
+  }
+  .ui-fx-track {
+    padding: 2px 1px 0;
+  }
+  .ui-fx-slider {
+    height: 16px;
+  }
+  .ui-fx-slider::-webkit-slider-runnable-track {
+    height: 4px;
+  }
+  .ui-fx-slider::-webkit-slider-thumb {
+    width: 20px;
+    height: 20px;
+    margin-top: -8px;
+    box-shadow:
+      0 0 0 2px rgba(12, 14, 16, 0.55),
+      0 1px 4px rgba(0, 0, 0, 0.4);
+  }
+  .ui-fx-slider::-moz-range-track {
+    height: 4px;
+  }
+  .ui-fx-slider::-moz-range-thumb {
+    width: 20px;
+    height: 20px;
+    box-shadow:
+      0 0 0 2px rgba(12, 14, 16, 0.55),
+      0 1px 4px rgba(0, 0, 0, 0.4);
+  }
 }
 .monitor-alarm-station-chip {
   display: grid;
@@ -11246,5 +11325,81 @@ audio {
   box-shadow: 0 2px 3px rgba(0, 0, 0, 0.85);
 }
 
+/* Classic 70/80 in verticale: da bordo destro (tastini) a tutto il glass
+   — mappe FM/AM + spettro, fino ai bordi dello schermo */
+@media (orientation: portrait) {
+  .radio:not(.skin-vintage50):not(.skin-mini50) .settings-bay,
+  .is-ios .radio:not(.skin-vintage50):not(.skin-mini50) .settings-bay {
+    left: 0 !important;
+    right: 0 !important;
+    top: 0 !important;
+    bottom: 0 !important;
+    width: 100% !important;
+  }
+  .radio:not(.skin-vintage50):not(.skin-mini50) .monitor-settings,
+  .radio:not(.skin-vintage50):not(.skin-mini50) .monitor-cast,
+  .is-ios .radio:not(.skin-vintage50):not(.skin-mini50) .monitor-settings,
+  .is-ios .radio:not(.skin-vintage50):not(.skin-mini50) .monitor-cast {
+    top: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    /* Opaco: niente dial/spettro sotto */
+    opacity: 1 !important;
+    background-color: #020808 !important;
+    background-image:
+      linear-gradient(180deg, #081210 0%, #020808 100%) !important;
+    box-shadow:
+      inset 0 0 0 1px rgba(80, 160, 140, 0.18),
+      inset 0 0 18px rgba(0, 0, 0, 0.5);
+  }
+  .radio:not(.skin-vintage50):not(.skin-mini50) .monitor-settings > .settings-page,
+  .is-ios .radio:not(.skin-vintage50):not(.skin-mini50) .monitor-settings > .settings-page {
+    background-color: #020808;
+  }
+  /* Nasconde lo schermo sotto mentre le impostazioni sono aperte */
+  .radio:not(.skin-vintage50):not(.skin-mini50):has(.monitor-settings:not(.is-hidden), .monitor-cast:not(.is-hidden)) .glass > :not(.settings-bay):not(.alarm-ring-panel),
+  .is-ios .radio:not(.skin-vintage50):not(.skin-mini50):has(.monitor-settings:not(.is-hidden), .monitor-cast:not(.is-hidden)) .glass > :not(.settings-bay):not(.alarm-ring-panel) {
+    visibility: hidden !important;
+  }
+  /* Gear verde resta cliccabile sopra al pannello a tutto schermo */
+  .radio:not(.skin-vintage50):not(.skin-mini50):has(.monitor-settings:not(.is-hidden), .monitor-cast:not(.is-hidden)) .settings-btn,
+  .is-ios .radio:not(.skin-vintage50):not(.skin-mini50):has(.monitor-settings:not(.is-hidden), .monitor-cast:not(.is-hidden)) .settings-btn {
+    z-index: 24;
+  }
+}
+
+/* Smartphone verticale: in Utente mostra nome + versione come sul tablet */
+@media (max-width: 600px) and (orientation: portrait) {
+  .monitor-name-lab {
+    display: block !important;
+    font-size: clamp(0.58rem, 2.8cqw, 0.72rem);
+    letter-spacing: 0.1em;
+  }
+  .monitor-name-editor {
+    grid-template-rows: auto auto auto minmax(0, 1fr);
+    gap: 5px;
+    padding: 4px 5px 3px;
+  }
+}
+
+/*
+  Smartphone landscape — Classic 70/80 più piccola della Vintage 50,
+  intera (niente tagli): stesso schema di Vintage (w + h da una sola var).
+  Vintage resta ~88dvh; Classic ~70dvh. Niche / fullscreen invariati.
+*/
+@media (orientation: landscape) and (max-height: 520px) {
+  .radio:not(.skin-vintage50):not(.skin-mini50):not(.is-fit-fullscreen):not(.is-scene-niche) > .chassis,
+  .is-ios .radio:not(.skin-vintage50):not(.skin-mini50):not(.is-fit-fullscreen):not(.is-scene-niche) > .chassis {
+    --classic-phone-w: min(90vw, calc(70dvh * 2.05));
+    width: var(--classic-phone-w) !important;
+    height: calc(var(--classic-phone-w) / 2.05) !important;
+    max-width: none !important;
+    max-height: none !important;
+    aspect-ratio: auto !important;
+  }
+}
 
 

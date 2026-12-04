@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.KeyguardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.media.AudioManager;
 import android.os.Build;
 import android.os.PowerManager;
 import android.view.WindowManager;
@@ -229,6 +230,65 @@ public class RemoteWakePlugin extends Plugin {
                 call.reject(e.getMessage());
             }
         });
+    }
+
+    /** Volume media di sistema (STREAM_MUSIC), level 0–1. */
+    @PluginMethod
+    public void getSystemVolume(PluginCall call) {
+        Context ctx = getContext();
+        if (ctx == null) {
+            call.reject("Nessun context");
+            return;
+        }
+        try {
+            AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) {
+                call.reject("AudioManager assente");
+                return;
+            }
+            int max = Math.max(1, am.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+            int cur = Math.max(0, Math.min(max, am.getStreamVolume(AudioManager.STREAM_MUSIC)));
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("level", (double) cur / (double) max);
+            ret.put("current", cur);
+            ret.put("max", max);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject(e.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void setSystemVolume(PluginCall call) {
+        Context ctx = getContext();
+        if (ctx == null) {
+            call.reject("Nessun context");
+            return;
+        }
+        double level = call.getDouble("level", 0.5);
+        boolean showUi = call.getBoolean("showUi", false);
+        try {
+            AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) {
+                call.reject("AudioManager assente");
+                return;
+            }
+            int max = Math.max(1, am.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+            double clamped = Math.max(0.0, Math.min(1.0, level));
+            int cur = (int) Math.round(clamped * max);
+            cur = Math.max(0, Math.min(max, cur));
+            int flags = showUi ? AudioManager.FLAG_SHOW_UI : 0;
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, cur, flags);
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("level", (double) cur / (double) max);
+            ret.put("current", cur);
+            ret.put("max", max);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject(e.getMessage());
+        }
     }
 
     private static void restoreBrightnessNow(Activity activity) {
