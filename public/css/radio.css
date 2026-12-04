@@ -6219,8 +6219,8 @@ button {
   background: #120e0b;
   /* Ghiera nera: resta fuori, il bagliore della lente non la copre */
   box-shadow:
-    0 0 0 0.65px #000,
-    0 0 0 1.05px #14110e,
+    0 0 0 1.3px #000,
+    0 0 0 2.1px #14110e,
     inset 0 0.7px 0.9px rgba(0, 0, 0, 0.9);
 }
 

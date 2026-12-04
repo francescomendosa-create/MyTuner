@@ -1,4 +1,4 @@
-const APP_VERSION = 'v559';
+const APP_VERSION = 'v560';
 /* PROVA Classic 70/80: facciata gameplay live proiettata 3D sul cabinet (false = torna esatto a v446) */
 const CLASSIC_LIVE_FACE_3D = true;
 
