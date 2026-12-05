@@ -8155,6 +8155,24 @@ audio {
   background-image: url("/img/skins/v50-lit-rain.png?v=265");
   filter: drop-shadow(0 0 1.8px rgba(212, 232, 250, 0.50));
 }
+/* Icona sveglia sul vetro: spenta resta quella della foto, armata si accende anche a radio spenta */
+.v50-alarm-lamp { display: none; }
+.radio.skin-vintage50 .v50-alarm-lamp {
+  display: block;
+  position: absolute;
+  z-index: 5;
+  pointer-events: none;
+  left: 49.898%;
+  top: 48.031%;
+  width: 2.147%;
+  height: 3.346%;
+  background: url("/img/skins/v50-lit-alarm.png?v=267") center / 100% 100% no-repeat;
+  opacity: 0;
+  filter: drop-shadow(0 0 1.6px rgba(255, 220, 150, 0.7));
+}
+.radio.skin-vintage50 .v50-alarm-lamp.is-lit {
+  opacity: 1;
+}
 .vintage-needle-rail { display: none; }
 .radio.skin-vintage50 .vintage-needle-rail {
   display: block;
@@ -9687,6 +9705,7 @@ audio {
 .radio.skin-mini50 .v50-dial-glow,
 .radio.skin-mini50 .v50-band-lamp,
 .radio.skin-mini50 .v50-dial-lamp,
+.radio.skin-mini50 .v50-alarm-lamp,
 .radio.skin-mini50 .v50-signal-led,
 .radio.skin-mini50 .v50-signal-meter,
 .radio.skin-mini50 .v50-odo,
@@ -11410,6 +11429,52 @@ audio {
   max-width: none !important;
   max-height: none !important;
   aspect-ratio: auto !important;
+}
+
+/* Smartphone web, solo Classic: volume e tuning un filo più grandi e più bassi.
+   Il tablet e lo scaffale (is-classic-niche-uiscale) restano invariati. */
+:is(.radio, .is-ios .radio).is-classic-phone-small:not(.skin-vintage50):not(.skin-mini50) .vol-wrap,
+:is(.radio, .is-ios .radio).is-classic-phone-small:not(.skin-vintage50):not(.skin-mini50) .knob-slot {
+  width: min(16.8cqw, 35.5cqh, 210px);
+}
+:is(.radio, .is-ios .radio).is-classic-phone-small:not(.skin-vintage50):not(.skin-mini50) .vol-group,
+:is(.radio, .is-ios .radio).is-classic-phone-small:not(.skin-vintage50):not(.skin-mini50) .tune-group {
+  transform: translateY(1.8cqh);
+}
+:is(.radio, .is-ios .radio).is-classic-phone-small:not(.skin-vintage50):not(.skin-mini50) .vol-group .lbl,
+:is(.radio, .is-ios .radio).is-classic-phone-small:not(.skin-vintage50):not(.skin-mini50) .tune-group .lbl {
+  font-size: clamp(7.5px, 1.28cqw, 16px);
+  line-height: 1;
+}
+:is(.radio, .is-ios .radio).is-phone-full:not(.skin-vintage50):not(.skin-mini50) .vol-group .lbl,
+:is(.radio, .is-ios .radio).is-phone-full:not(.skin-vintage50):not(.skin-mini50) .tune-group .lbl {
+  font-size: 14px;
+  line-height: 1;
+}
+:is(.radio, .is-ios .radio).is-phone-full:not(.skin-vintage50):not(.skin-mini50) .vol-wrap,
+:is(.radio, .is-ios .radio).is-phone-full:not(.skin-vintage50):not(.skin-mini50) .knob-slot {
+  width: min(34vh, 22vw, 150px);
+}
+:is(.radio, .is-ios .radio).is-phone-full:not(.skin-vintage50):not(.skin-mini50) .vol-group,
+:is(.radio, .is-ios .radio).is-phone-full:not(.skin-vintage50):not(.skin-mini50) .tune-group {
+  transform: translateY(6px);
+}
+@media (orientation: portrait) and (max-width: 520px) {
+  .radio:not(.skin-vintage50):not(.skin-mini50) .vol-wrap,
+  .radio:not(.skin-vintage50):not(.skin-mini50) .knob-slot,
+  .is-ios .radio:not(.skin-vintage50):not(.skin-mini50) .vol-wrap,
+  .is-ios .radio:not(.skin-vintage50):not(.skin-mini50) .knob-slot {
+    width: min(27vw, 20vh, 138px);
+  }
+  .radio:not(.skin-vintage50):not(.skin-mini50) .vol-group,
+  .radio:not(.skin-vintage50):not(.skin-mini50) .tune-group {
+    transform: translateY(8px);
+  }
+  .radio:not(.skin-vintage50):not(.skin-mini50) .vol-group .lbl,
+  .radio:not(.skin-vintage50):not(.skin-mini50) .tune-group .lbl {
+    font-size: 14px;
+    line-height: 1;
+  }
 }
 
 /*

@@ -1,4 +1,4 @@
-const APP_VERSION = 'v560';
+const APP_VERSION = 'v563';
 /* PROVA Classic 70/80: facciata gameplay live proiettata 3D sul cabinet (false = torna esatto a v446) */
 const CLASSIC_LIVE_FACE_3D = true;
 
@@ -965,9 +965,11 @@ function ensureIosCarNowPlaying() {
     iosCarRemote.setAttribute('webkit-playsinline', '');
     iosCarRemote.loop = true;
     iosCarRemote.preload = 'auto';
+    iosCarRemote.volume = 0;
     iosCarRemote.src = iosSilentWavUrl();
     document.body.appendChild(iosCarRemote);
   }
+  iosCarRemote.volume = 0;
   try { bindCarMediaControls(); } catch (e) { /* ignore */ }
   if (iosCarRemote.paused) {
     const pending = iosCarRemote.play();
@@ -1677,6 +1679,36 @@ function iosStreamSrc(url) {
   return hubUrl(`/stream?u=${encodeURIComponent(url)}`);
 }
 
+/* iOS ignora audio.volume: in standby il guadagno va nei byte MP3, come volToGain in primo piano. */
+function iosBgStreamSrc(url) {
+  if (!url || isHlsAudioUrl(url)) return iosStreamSrc(url);
+  const g = volToGain(clamp(state.volume / 10, 0, 1));
+  if (g <= 0.02 || g >= 0.97) return iosStreamSrc(url);
+  return hubUrl(`/stream?u=${encodeURIComponent(url)}&g=${g.toFixed(3)}`);
+}
+
+function playIosLockedStream(url) {
+  if (!url) return;
+  armMediaPlaybackSession();
+  const gain = volToGain(clamp(state.volume / 10, 0, 1));
+  if (gain <= 0.001) {
+    audio.muted = true;
+    updateMediaSession();
+    return;
+  }
+  const src = iosBgStreamSrc(url);
+  audio.muted = false;
+  audio.volume = 1;
+  if (audio.getAttribute('src') !== src) audio.src = src;
+  if (audio.paused) {
+    const pending = audio.play();
+    if (pending) pending.catch(() => {});
+  }
+  try { ensureIosCarNowPlaying(); } catch (e) { /* ignore */ }
+  try { bindCarMediaControls(); } catch (e) { /* ignore */ }
+  updateMediaSession();
+}
+
 function isHlsAudioUrl(url) {
   return /\.m3u8(\?|#|$)/i.test(String(url || ''));
 }
@@ -1725,19 +1757,18 @@ function enterIosBackgroundAudio() {
   const url = engine.currentUrl || state.locked?.url || iosBgUrl || nearest().station?.url;
   if (!url) return;
   iosBgUrl = url;
+  const src = iosBgStreamSrc(url);
+  const already = iosBgHandoff && !audio.muted && audio.getAttribute('src') === src && !audio.paused;
   iosBgHandoff = true;
   armMediaPlaybackSession();
-  pauseIosCarNowPlaying();
-  /* Ferma solo lo spettro Web Audio, NON mettere in pause l'<audio> già caldo */
-  try { engine.suspendIosSpectrum(); } catch (e) { /* ignore */ }
-  audio.muted = false;
-  audio.volume = clamp(state.volume / 10, 0, 1);
-  if (audio.getAttribute('src') !== iosStreamSrc(url)) audio.src = iosStreamSrc(url);
-  if (audio.paused) {
-    const pending = audio.play();
-    if (pending) pending.catch(() => {});
+  /* Il file silenzioso resta in play: è lui che tiene i tasti avanti/indietro dell’auto. */
+  try { ensureIosCarNowPlaying(); } catch (e) { /* ignore */ }
+  try { bindCarMediaControls(); } catch (e) { /* ignore */ }
+  if (!isHlsAudioUrl(url)) {
+    try { engine.suspendIosSpectrum(); } catch (e) { /* ignore */ }
   }
-  updateMediaSession();
+  if (!already) playIosLockedStream(url);
+  else updateMediaSession();
 }
 
 function leaveIosBackgroundAudio() {
@@ -2191,6 +2222,14 @@ function createEngine(media) {
         return;
       }
       if (isIOS) {
+        /* Schermo spento: resta sull’<audio> già in play, niente spettro (si congela) e niente muto. */
+        if (!isHlsAudioUrl(url) && iosBgHandoff && document.visibilityState === 'hidden') {
+          eng.currentUrl = url;
+          iosBgUrl = url;
+          eng.blocked = false;
+          playIosLockedStream(url);
+          return;
+        }
         /* HLS/AAC ufficiale (Zeta/Freccia…): niente frame MP3 → audio nativo sull’<audio> */
         if (isHlsAudioUrl(url)) {
           if (eng.currentUrl === url && iosBgHandoff && !media.paused) {
@@ -3469,6 +3508,21 @@ function seekFreqTo(target, opts = {}) {
   const token = ++seekToken;
   const targetStation = stationAtFreq(to);
   const remotePace = opts.pace === 'remote';
+
+  /* iPhone in standby: l’animazione non gira a schermo spento, il cambio stazione deve finire subito. */
+  if (isIOS && document.visibilityState === 'hidden') {
+    seekActive = false;
+    if (state.band === 'fm') state.fm = targetStation ? targetStation.freq : to;
+    else state.am = targetStation ? targetStation.freq : to;
+    paintDial();
+    if (state.power && !state.stopped && targetStation) catchStation(targetStation);
+    else {
+      state.locked = targetStation || null;
+      paintStation();
+    }
+    persistFace();
+    return;
+  }
 
   /* Solo salti cortissimi: latch diretto (TV inclusa nell’animazione sotto) */
   if (dist <= fine) {
@@ -8589,7 +8643,7 @@ function bindCarMediaControls() {
     armMediaPlaybackSession();
     engine.start();
     stepStation(dir);
-    if (!state.stopped) {
+    if (!state.stopped && document.visibilityState !== 'hidden') {
       window.clearTimeout(dwellTimer);
       dwellTimer = window.setTimeout(() => settleTune(), 60);
     }
@@ -15696,6 +15750,8 @@ function paintDialAlarmIco() {
       ico.setAttribute('aria-label', 'Sveglia spenta');
     }
   }
+  const v50Alarm = document.getElementById('v50AlarmLamp');
+  if (v50Alarm) v50Alarm.classList.toggle('is-lit', armed);
   const alarmTag = document.getElementById('digitalAlarmTag');
   if (alarmTag) {
     alarmTag.classList.toggle('is-armed', armed);

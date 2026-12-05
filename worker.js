@@ -593,7 +593,144 @@ function liveBodyResponse(request, body, headers) {
   return new Response(body, { status: 200, headers });
 }
 
-async function proxyStream(target, hops = 0, request = null) {
+const MPEG1_L3_BITRATE = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0];
+const MPEG1_L3_RATE = [44100, 48000, 32000, 0];
+
+function mpeg1Layer3Length(header) {
+  if (header.length < 4 || header[0] !== 0xFF || (header[1] & 0xE0) !== 0xE0) return 0;
+  const ver = (header[1] >> 3) & 3;
+  const layer = (header[1] >> 1) & 3;
+  if (ver !== 3 || layer !== 1) return 0;
+  const bitrate = MPEG1_L3_BITRATE[(header[2] >> 4) & 15];
+  const rate = MPEG1_L3_RATE[(header[2] >> 2) & 3];
+  if (!bitrate || !rate) return 0;
+  const pad = (header[2] >> 1) & 1;
+  return Math.floor((144 * bitrate * 1000) / rate) + pad;
+}
+
+function addMp3Bits(bytes, bitOffset, delta) {
+  let value = 0;
+  for (let b = 0; b < 8; b += 1) {
+    const p = bitOffset + b;
+    if (bytes[p >> 3] & (128 >> (p & 7))) value |= 128 >> b;
+  }
+  value = Math.max(0, Math.min(255, value + delta));
+  for (let b = 0; b < 8; b += 1) {
+    const p = bitOffset + b;
+    const mask = 128 >> (p & 7);
+    if (value & (128 >> b)) bytes[p >> 3] |= mask;
+    else bytes[p >> 3] &= ~mask;
+  }
+}
+
+/* Solo MPEG1 Layer III senza CRC: global_gain, come il guadagno Web Audio. Gli altri frame restano interi. */
+function tweakMpeg1Gain(frame, delta) {
+  if (!delta || frame.length < 4 || (frame[1] & 1) === 0) return;
+  const side = 4;
+  const mono = ((frame[3] >> 6) & 3) === 3;
+  const channels = mono ? 1 : 2;
+  let bit = mono ? 18 : 20;
+  for (let gr = 0; gr < 2; gr += 1) {
+    for (let ch = 0; ch < channels; ch += 1) {
+      addMp3Bits(frame, side * 8 + bit + 21, delta);
+      bit += 59;
+    }
+  }
+}
+
+function attenuateMp3Body(body, linearGain) {
+  const delta = Math.round(4 * Math.log2(linearGain));
+  if (!delta || !body) return body;
+  const reader = body.getReader();
+  let buf = new Uint8Array(0);
+  let raw = false;
+  let misses = 0;
+  const take = () => {
+    const frames = [];
+    let guard = 0;
+    while (guard < 24) {
+      guard += 1;
+      let sync = -1;
+      const limit = Math.min(buf.length - 1, 8192);
+      for (let i = 0; i < limit; i += 1) {
+        if (buf[i] === 0xFF && (buf[i + 1] & 0xE0) === 0xE0) {
+          sync = i;
+          break;
+        }
+      }
+      if (sync < 0) {
+        if (buf.length > 8192) buf = buf.subarray(buf.length - 4);
+        return frames;
+      }
+      if (sync > 0) buf = buf.subarray(sync);
+      const len = mpeg1Layer3Length(buf);
+      if (!len) {
+        misses += 1;
+        buf = buf.subarray(1);
+        if (misses > 48) {
+          raw = true;
+          return frames;
+        }
+        continue;
+      }
+      if (buf.length < len + 2) return frames;
+      if (buf[len] !== 0xFF || (buf[len + 1] & 0xE0) !== 0xE0) {
+        misses += 1;
+        buf = buf.subarray(1);
+        if (misses > 48) {
+          raw = true;
+          return frames;
+        }
+        continue;
+      }
+      misses = 0;
+      const frame = buf.subarray(0, len).slice();
+      tweakMpeg1Gain(frame, delta);
+      frames.push(frame);
+      buf = buf.subarray(len);
+    }
+    return frames;
+  };
+  return new ReadableStream({
+    async pull(controller) {
+      while (true) {
+        if (!raw) {
+          const frames = take();
+          if (frames.length) {
+            let total = 0;
+            for (const f of frames) total += f.length;
+            const out = new Uint8Array(total);
+            let o = 0;
+            for (const f of frames) {
+              out.set(f, o);
+              o += f.length;
+            }
+            controller.enqueue(out);
+            return;
+          }
+        }
+        if (raw && buf.length) {
+          const out = buf;
+          buf = new Uint8Array(0);
+          controller.enqueue(out);
+          return;
+        }
+        const { done, value } = await reader.read();
+        if (done) {
+          if (buf.length) controller.enqueue(buf);
+          controller.close();
+          return;
+        }
+        if (value?.length) buf = concatBytes(buf, value);
+      }
+    },
+    cancel() {
+      try { reader.cancel(); } catch (e) { /* ignore */ }
+    }
+  });
+}
+
+async function proxyStream(target, hops = 0, request = null, gain = NaN) {
   if (hops > 5 || !isPublicHttp(target)) {
     return new Response('URL non consentito', { status: 400 });
   }
@@ -617,7 +754,7 @@ async function proxyStream(target, hops = 0, request = null) {
   if ([301, 302, 303, 307, 308].includes(up.status)) {
     const loc = up.headers.get('location');
     if (!loc) return new Response('Redirect senza destinazione', { status: 502 });
-    return proxyStream(new URL(loc, target).href, hops + 1, request);
+    return proxyStream(new URL(loc, target).href, hops + 1, request, gain);
   }
 
   const ct = String(up.headers.get('content-type') || '');
@@ -633,7 +770,7 @@ async function proxyStream(target, hops = 0, request = null) {
 
   if (/text\/html/i.test(ct) && !target.includes('/;') && hops < 3) {
     const next = target.endsWith('/') ? `${target};` : `${target}/;`;
-    return proxyStream(next, hops + 1, request);
+    return proxyStream(next, hops + 1, request, gain);
   }
   if (/text\/html|json|xml/i.test(ct)) {
     return new Response('Flusso non audio', { status: 502 });
@@ -645,7 +782,10 @@ async function proxyStream(target, hops = 0, request = null) {
   headers.set('Access-Control-Allow-Origin', '*');
   headers.set('Access-Control-Allow-Headers', 'Range, Icy-MetaData');
   const metaint = Number(up.headers.get('icy-metaint') || 0);
-  const body = metaint > 0 ? stripIcyMetadata(up.body, metaint) : up.body;
+  let body = metaint > 0 ? stripIcyMetadata(up.body, metaint) : up.body;
+  const quiet = Number.isFinite(gain) && gain > 0.02 && gain < 0.97;
+  const mp3 = /mpeg|mp3/i.test(ct) || !ct;
+  if (quiet && mp3 && !/aac|mp4|m4a|flac|ogg|wav/i.test(ct)) body = attenuateMp3Body(body, gain);
   return liveBodyResponse(request, body, headers);
 }
 
@@ -854,7 +994,8 @@ export default {
       if (!target || target.length > 2000) {
         return new Response('Manca il flusso', { status: 400 });
       }
-      return proxyStream(target, 0, request);
+      const gain = Number(url.searchParams.get('g'));
+      return proxyStream(target, 0, request, gain);
     }
 
     return env.ASSETS.fetch(request);

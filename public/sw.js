@@ -1,12 +1,12 @@
 /* MyTuner — PWA + guardian standby (presenza Connect di backup, non sostituisce la pagina) */
-const CACHE = 'mytuner-fs-v560';
+const CACHE = 'mytuner-fs-v563';
 const ASSETS = [
   '/',
   '/index.html',
   '/css/radio.css',
-  '/css/radio.css?v=560',
+  '/css/radio.css?v=563',
   '/js/main.js',
-  '/js/main.js?v=560',
+  '/js/main.js?v=563',
   '/audio/casio-beep.mp3',
   '/audio/alarm-casio.mp3',
   '/audio/alarm-leggera-musicale.mp3',
