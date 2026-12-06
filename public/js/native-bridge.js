@@ -255,6 +255,18 @@
       return p.setVolume({ volume: unit });
     },
 
+    async castPause() {
+      const p = this.castPlugin();
+      if (!p?.pause) return { ok: false };
+      try { return await p.pause(); } catch (e) { return { ok: false }; }
+    },
+
+    async castPlay() {
+      const p = this.castPlugin();
+      if (!p?.play) return { ok: false };
+      try { return await p.play(); } catch (e) { return { ok: false }; }
+    },
+
     onCastState(handler) {
       return this._onCastEvent('castState', handler);
     },

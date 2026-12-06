@@ -1,4 +1,4 @@
-const APP_VERSION = 'v563';
+const APP_VERSION = 'v579';
 /* PROVA Classic 70/80: facciata gameplay live proiettata 3D sul cabinet (false = torna esatto a v446) */
 const CLASSIC_LIVE_FACE_3D = true;
 
@@ -901,7 +901,9 @@ const castUi = {
   native: false,
   pickerOpen: false,
   routes: [],
-  focus: 0
+  focus: 0,
+  remotePaused: false,
+  suppressCarPauseUntil: 0
 };
 
 const CAST_SPEAKER_SVG = `<svg viewBox="0 0 64 64" focusable="false" aria-hidden="true">
@@ -995,7 +997,7 @@ function updateMediaSession() {
       album: state.band === 'am' ? 'AM' : 'FM'
     });
     navigator.mediaSession.playbackState =
-      state.power && !state.stopped ? 'playing' : 'paused';
+      state.power && !state.stopped && !castUi.remotePaused ? 'playing' : 'paused';
     if (state.power && !state.stopped) {
       navigator.mediaSession.setPositionState({
         duration: 3600,
@@ -2191,7 +2193,8 @@ function createEngine(media) {
       ensure();
       eng.blocked = false;
       if (castUi.casting) {
-        /* Cassa: Cast. Tablet: stream muto ancora acceso → spettro vivo + rientro immediato */
+        /* Cassa subito. Lo spettro usa lo stesso elemento, in silenzio, senza pause():
+           la pausa verrebbe inoltrata alle Google. */
         syncCastMedia(true);
         if (isIOS) {
           stopIosSpectrum();
@@ -2199,26 +2202,8 @@ function createEngine(media) {
           muteTabletAudio(true);
           return;
         }
-        muteTabletAudio(true);
-        setMix(1, 0);
-        if (eng.currentUrl === url) {
-          if (eng.ctx.state === 'suspended') eng.ctx.resume().catch(() => {});
-          if (media.paused) {
-            const pending = media.play();
-            if (pending) pending.catch(() => { eng.blocked = true; });
-          }
-          return;
-        }
         eng.currentUrl = url;
-        media.muted = true;
-        media.volume = 0;
-        media.src = hubUrl(`/stream?u=${encodeURIComponent(url)}`);
-        const pending = media.play();
-        if (pending) {
-          pending.then(() => {
-            if (eng.ctx?.state === 'suspended') eng.ctx.resume().catch(() => {});
-          }).catch(() => { eng.blocked = true; });
-        }
+        if (!castUi.remotePaused) feedCastSpectrum(url);
         return;
       }
       if (isIOS) {
@@ -3822,7 +3807,6 @@ function castMediaPayload(station) {
 
 function muteTabletAudio(on) {
   if (on) {
-    /* Non mettere in pausa: spegne solo l’uscita tablet, lo stream resta per lo spettro */
     audio.muted = true;
     audio.volume = 0;
     if (engine.ready) engine.setVolume(0);
@@ -3837,7 +3821,11 @@ function muteTabletAudio(on) {
 function resumeTabletAfterCast() {
   castUi.contentUrl = '';
   castUi.loading = false;
+  castUi.remotePaused = false;
+  castUi.suppressCarPauseUntil = 0;
   castUi.loadSeq += 1;
+  clearCastSpecDelay();
+  castSpecDelay.wasCasting = false;
   /* Unmute immediato — prima di qualsiasi await sulla cassa */
   muteTabletAudio(false);
   try {
@@ -3930,7 +3918,7 @@ function initCast() {
       if (connected) {
         castUi.pending = false;
         paintCast();
-        muteTabletAudio(true);
+        armCastLocalSpectrum();
         /* Auto-join / sessione già aperta: carica senza aspettare toggle */
         if (!castUi.loading) syncCastMedia(true);
       } else {
@@ -4420,9 +4408,10 @@ async function toggleCast() {
     castUi.pending = false;
     castUi.arming = false;
     paintCast();
-    muteTabletAudio(true);
+    armCastLocalSpectrum();
     /* Come prima: load esplicito dopo la sessione (affidabile + veloce) */
     await syncCastMedia(true);
+    armCastLocalSpectrum();
   } catch (e) {
     castUi.pending = false;
     castUi.arming = false;
@@ -5672,6 +5661,112 @@ function bandEnergy(bins, hz, sampleRate) {
 }
 
 const rawLevels = new Float32Array(SPEC.length);
+/* In Cast lo stream locale è avanti rispetto alla cassa: ritarda solo il paint dello spettro. */
+const CAST_SPEC_DELAY_MS = 2000;
+const CAST_SPEC_Q_MAX = 180;
+const castSpecDelay = {
+  q: [],
+  wasCasting: false,
+  lastKeepAliveAt: 0
+};
+
+function clearCastSpecDelay() {
+  castSpecDelay.q.length = 0;
+}
+
+function pushCastSpecSample(now, levels, frameMax) {
+  const t = Number.isFinite(now) ? now : performance.now();
+  const copy = new Float32Array(levels.length);
+  copy.set(levels);
+  castSpecDelay.q.push({ t, levels: copy, frameMax });
+  while (castSpecDelay.q.length > CAST_SPEC_Q_MAX) castSpecDelay.q.shift();
+  const keepFrom = t - CAST_SPEC_DELAY_MS - 600;
+  while (castSpecDelay.q.length > 2 && castSpecDelay.q[0].t < keepFrom) {
+    castSpecDelay.q.shift();
+  }
+}
+
+function takeCastSpecDelayed(now) {
+  const t = Number.isFinite(now) ? now : performance.now();
+  const target = t - CAST_SPEC_DELAY_MS;
+  const q = castSpecDelay.q;
+  if (!q.length) return null;
+  let best = null;
+  for (let i = 0; i < q.length; i += 1) {
+    if (q[i].t <= target) best = q[i];
+    else break;
+  }
+  while (q.length > 1 && best && q[0] !== best && q[0].t < target - 80) {
+    q.shift();
+  }
+  /* Mai lasciare lo spettro fermo: finché non c’è abbastanza storia usa il campione più vecchio. */
+  return best || q[0];
+}
+
+/* Non riaccendere l’audio del tablet durante il Cast: stacca il gruppo Casa. */
+function playMutedLocalForCast() {}
+
+function keepCastSpectrumAlive() {}
+
+/* Spettro in Cast: lo stream locale resta acceso solo per l’Analyser.
+   Altoparlante spento dal Gain. Nessuna pause(), altrimenti la cassa si ferma. */
+function feedCastSpectrum(url) {
+  if (!url || isIOS || !castUi.casting || castUi.remotePaused || state.stopped) return;
+  try { engine.start(); } catch (e) { /* ignore */ }
+  try { engine.setMix(1, 0); } catch (e) { /* ignore */ }
+  try { engine.setVolume(0); } catch (e) { /* ignore */ }
+  audio.muted = false;
+  audio.volume = 1;
+  const src = hubUrl(`/stream?u=${encodeURIComponent(url)}`);
+  const have = audio.getAttribute('src') || '';
+  if (!have.endsWith(encodeURIComponent(url)) && have !== src) {
+    try { audio.src = src; } catch (e) { /* ignore */ }
+  }
+  if (audio.paused || audio.readyState < 2 || audio.error) {
+    const pending = audio.play();
+    if (pending) {
+      pending.then(() => {
+        if (!castUi.casting || castUi.remotePaused) return;
+        audio.muted = false;
+        audio.volume = 1;
+        try { engine.setVolume(0); } catch (e) { /* ignore */ }
+        try { engine.setMix(1, 0); } catch (e) { /* ignore */ }
+      }).catch(() => {});
+    }
+  }
+}
+
+function armCastLocalSpectrum() {
+  if (!castUi.casting || isIOS) return;
+  castUi.suppressCarPauseUntil = performance.now() + 4000;
+  const station = state.locked || nearest().station;
+  const url = station?.url || engine.currentUrl;
+  if (!url) return;
+  window.setTimeout(() => feedCastSpectrum(url), 1400);
+}
+
+function setCastPausedFromCar(paused) {
+  if (!castUi.casting) return;
+  castUi.remotePaused = Boolean(paused);
+  if (castUi.remotePaused) {
+    try { audio.pause(); } catch (e) { /* ignore */ }
+    try { window.MyTunerNative?.castPause?.(); } catch (e) { /* ignore */ }
+    try {
+      window.cast?.framework?.CastContext?.getInstance?.()?.getCurrentSession?.()?.getMediaSession?.()?.pause();
+    } catch (e) { /* ignore */ }
+  } else {
+    try { window.MyTunerNative?.castPlay?.(); } catch (e) { /* ignore */ }
+    try {
+      window.cast?.framework?.CastContext?.getInstance?.()?.getCurrentSession?.()?.getMediaSession?.()?.play();
+    } catch (e) { /* ignore */ }
+    const station = state.locked || nearest().station;
+    if (station?.url) feedCastSpectrum(station.url);
+  }
+  try { updateMediaSession(); } catch (e) { /* ignore */ }
+}
+
+window.__castHoldSpectrum = () => {};
+
 const sNeedle = document.getElementById('sNeedle');
 let sMeterSmooth = 0;
 
@@ -6671,8 +6766,13 @@ function paintSpecPauseWord() {
 
 function frame(now) {
   requestAnimationFrame(frame);
+  const tNow = Number.isFinite(now) ? now : performance.now();
   /* Flutter rumore solo in ascolto locale; spettro anche in Cast (stream muto) */
-  if (!castUi.casting) engine.flutter(now);
+  if (!castUi.casting) engine.flutter(tNow);
+  else if (tNow - castSpecDelay.lastKeepAliveAt > 900) {
+    castSpecDelay.lastKeepAliveAt = tNow;
+    keepCastSpectrumAlive();
+  }
   const powered = state.power && !state.stopped;
   if (engine.ready && powered) {
     if (engine.ctx.state === 'suspended') engine.ctx.resume().catch(() => {});
@@ -6688,20 +6788,42 @@ function frame(now) {
     rawLevels.fill(0);
     frameMax = 0;
   }
+
+  /* Cast: paint ritardato (~2s) per seguire la musica della cassa, non lo stream locale anticipato. */
+  let paintLevels = rawLevels;
+  let paintMax = frameMax;
+  if (castUi.casting) {
+    if (!castSpecDelay.wasCasting) {
+      clearCastSpecDelay();
+      castSpecDelay.wasCasting = true;
+      keepCastSpectrumAlive();
+    }
+    pushCastSpecSample(tNow, rawLevels, frameMax);
+    const delayed = takeCastSpecDelayed(tNow);
+    if (delayed) {
+      paintLevels = delayed.levels;
+      paintMax = delayed.frameMax;
+    }
+  } else if (castSpecDelay.wasCasting) {
+    clearCastSpecDelay();
+    castSpecDelay.wasCasting = false;
+  }
+
   for (let i = 0; i < SPEC.length; i += 1) {
     let level = 0;
     if (powered && engine.ready && engine.bins) {
-      const relative = rawLevels[i] / Math.max(frameMax, 0.08);
+      const raw = paintLevels[i] || 0;
+      const relative = raw / Math.max(paintMax, 0.08);
       const shaped = Math.pow(Math.max(0, relative), 1.25);
-      level = Math.max(0.03, Math.min(0.94, shaped * 0.75 + rawLevels[i] * 0.55));
+      level = Math.max(0.03, Math.min(0.94, shaped * 0.75 + raw * 0.55));
     }
     peaks[i] = Math.max(level, peaks[i] * 0.96);
     fills[i].style.transform = `scaleY(${level})`;
     caps[i].style.bottom = `${(peaks[i] * 100).toFixed(1)}%`;
   }
   paintSpecPauseWord();
-  paintSMeter(frameMax);
-  if (powered && engine.ready) maybeBassGlassFlick(now, frameMax);
+  paintSMeter(paintMax);
+  if (powered && engine.ready) maybeBassGlassFlick(tNow, paintMax);
 }
 
 function resumeDialZoomFlair() {
@@ -7051,6 +7173,7 @@ document.addEventListener('pointerdown', (event) => {
     return;
   }
   engine.start();
+  try { resumeSceneVideoBg(); } catch (e) { /* ignore */ }
   engine.setVolume(state.volume / 10);
   engine.setTone(state.bass, state.treble);
   if (turningOff || stopping) return;
@@ -7070,10 +7193,12 @@ document.addEventListener('visibilitychange', () => {
     stopWxFlair();
     stopAlbumArtFlip();
     stopNameSweep();
+    try { pauseSceneVideoBg(); } catch (e) { /* ignore */ }
     /* Non passare ad audio “solo background” se stiamo aspettando il tap per lo schermo */
     if (!pendingDisplayWake) enterIosBackgroundAudio();
     return;
   }
+  try { resumeSceneVideoBg(); } catch (e) { /* ignore */ }
   leaveIosBackgroundAudio();
   if (pendingDisplayWake) {
     completeRemotePowerOn('visible');
@@ -8590,10 +8715,15 @@ async function initNativeCast() {
       castUi.casting = true;
       castUi.pending = false;
       castUi.arming = false;
+      castUi.remotePaused = false;
       openCastPicker(false);
       paintCast();
-      muteTabletAudio(true);
-      if (!castUi.loading) syncCastMedia(true);
+      armCastLocalSpectrum();
+      if (!castUi.loading) {
+        Promise.resolve(syncCastMedia(true)).finally(() => {
+          armCastLocalSpectrum();
+        });
+      }
       try { if (typeof publishRemoteState === 'function') publishRemoteState(); } catch (e) { /* ignore */ }
       return;
     }
@@ -8650,15 +8780,29 @@ function bindCarMediaControls() {
     updateMediaSession();
   };
   bindMedia('play', () => {
+    if (castUi.casting && castUi.remotePaused) {
+      setCastPausedFromCar(false);
+      return;
+    }
     armMediaPlaybackSession();
     if (!state.power) return;
     if (state.stopped) toggleStop();
     ensureIosCarNowPlaying();
   });
   bindMedia('pause', () => {
+    if (castUi.casting) {
+      if (performance.now() < castUi.suppressCarPauseUntil) return;
+      setCastPausedFromCar(true);
+      return;
+    }
     if (state.power && !state.stopped) toggleStop();
   });
   bindMedia('stop', () => {
+    if (castUi.casting) {
+      if (performance.now() < castUi.suppressCarPauseUntil) return;
+      setCastPausedFromCar(true);
+      return;
+    }
     if (state.power && !state.stopped) toggleStop();
   });
   bindMedia('nexttrack', () => mediaStepStation(1));
@@ -9426,6 +9570,7 @@ const BG_THEMES = [
     name: 'Scaffale in legno noce',
     thumb: '/img/bg/scaffale-legno-noce.jpg',
     image: '/img/bg/scaffale-legno-noce.jpg',
+    clickZoom: true,
     /* Baia centrale vuota: radio poggiata sul piano di legno */
     imgW: 1024,
     imgH: 636,
@@ -9470,6 +9615,7 @@ const BG_THEMES = [
     name: 'Scaffale panoramico',
     thumb: '/img/bg/scaffale-panoramico.jpg',
     image: '/img/bg/scaffale-panoramico.jpg',
+    clickZoom: true,
     /* Rettangolo interno dello scomparto vuoto (frazioni sull’immagine 1024×636) */
     imgW: 1024,
     imgH: 636,
@@ -9577,6 +9723,97 @@ const BG_THEMES = [
     approachPhotoAspect: 3072 / 1290,
     approachFar: '/img/bg/banco-falegname-vuoto.jpg',
     approachNear: '/img/bg/banco-falegname-vuoto.jpg'
+  },
+  {
+    id: 'ballo-salotto',
+    name: 'Ballo salotto (avanti)',
+    thumb: '/img/bg/ballo-salotto-thumb.jpg',
+    image: '/img/bg/ballo-salotto-poster.jpg',
+    videoBg: '/img/bg/ballo-salotto.mp4',
+    approach: true,
+    approachVideo: 'in',
+    videoRestPose: 'near',
+    imgW: 1920,
+    imgH: 1072,
+    /* Tavolo in legno in primo piano (libero da pianta/candela a sx e sedia a dx), coppia sopra. */
+    niche: { x: 0.28, y: 0.44, w: 0.56, h: 0.45 },
+    nichePad: 0.008,
+    nicheShrink: 1.0,
+    nicheAlign: 'bottom',
+    nicheBottomGap: 0.016,
+    nicheClassic: {
+      niche: { x: 0.28, y: 0.44, w: 0.56, h: 0.45 },
+      nichePad: 0.008,
+      nicheShrink: 1.0,
+      nicheAlign: 'bottom',
+      nicheBottomGap: 0.016,
+      uiScale: true,
+      fitViewport: true,
+      maxViewFracH: 0.48
+    },
+    nicheVintage50: {
+      niche: { x: 0.28, y: 0.43, w: 0.56, h: 0.46 },
+      nichePad: 0.008,
+      nicheShrink: 1.0,
+      nicheAlign: 'bottom',
+      nicheBottomGap: 0.014,
+      fitViewport: true,
+      maxViewFracH: 0.50
+    },
+    nicheMini50: {
+      niche: { x: 0.34, y: 0.43, w: 0.44, h: 0.49 },
+      nichePad: 0.006,
+      nicheShrink: 1.0,
+      nicheAlign: 'bottom',
+      nicheBottomGap: 0.008,
+      fitViewport: true,
+      maxViewFracH: 0.52
+    }
+  },
+  {
+    id: 'ballo-salotto-out',
+    name: 'Ballo salotto (indietro)',
+    thumb: '/img/bg/ballo-salotto-thumb.jpg',
+    image: '/img/bg/ballo-salotto-poster.jpg',
+    videoBg: '/img/bg/ballo-salotto.mp4',
+    approach: true,
+    approachVideo: 'out',
+    videoRestPose: 'near',
+    imgW: 1920,
+    imgH: 1072,
+    niche: { x: 0.28, y: 0.44, w: 0.56, h: 0.45 },
+    nichePad: 0.008,
+    nicheShrink: 1.0,
+    nicheAlign: 'bottom',
+    nicheBottomGap: 0.016,
+    nicheClassic: {
+      niche: { x: 0.28, y: 0.44, w: 0.56, h: 0.45 },
+      nichePad: 0.008,
+      nicheShrink: 1.0,
+      nicheAlign: 'bottom',
+      nicheBottomGap: 0.016,
+      uiScale: true,
+      fitViewport: true,
+      maxViewFracH: 0.48
+    },
+    nicheVintage50: {
+      niche: { x: 0.28, y: 0.43, w: 0.56, h: 0.46 },
+      nichePad: 0.008,
+      nicheShrink: 1.0,
+      nicheAlign: 'bottom',
+      nicheBottomGap: 0.014,
+      fitViewport: true,
+      maxViewFracH: 0.50
+    },
+    nicheMini50: {
+      niche: { x: 0.34, y: 0.43, w: 0.44, h: 0.49 },
+      nichePad: 0.006,
+      nicheShrink: 1.0,
+      nicheAlign: 'bottom',
+      nicheBottomGap: 0.008,
+      fitViewport: true,
+      maxViewFracH: 0.52
+    }
   },
   {
     id: 'sfondo-real',
@@ -10103,6 +10340,7 @@ function cancelBootParkedSceneWorld() {
 function abortSceneApproachToStable() {
   approachGen += 1;
   approachInFlight = false;
+  stopVideoApproach({ silent: true });
   window.clearTimeout(sceneApproachTimer);
   window.clearTimeout(sceneApproachMidTimer);
   sceneApproachTimer = 0;
@@ -10110,9 +10348,11 @@ function abortSceneApproachToStable() {
   try { sceneApproach3dHandle?.stop?.(); } catch (e) { /* ignore */ }
   sceneApproach3dHandle = null;
   try { clearClassicLive3dFace(); } catch (e) { /* ignore */ }
-  radio?.classList.remove('is-scene-approaching', 'is-scene-arriving');
+  radio?.classList.remove('is-scene-approaching', 'is-scene-arriving', 'is-video-approaching');
   if (chassis) {
     chassis.style.transition = 'none';
+    chassis.style.transform = '';
+    chassis.style.transformOrigin = '';
     chassis.style.opacity = '1';
     chassis.style.filter = 'none';
     try { applyV50Zoom(); } catch (e) { /* ignore */ }
@@ -10149,6 +10389,10 @@ function abortSceneApproachToStable() {
 */
 function ensureStableGameplayPose() {
   if (!radio || !chassis || document.hidden) return;
+  if (videoCamLoop.active && videoCamLoop.themeId === bgThemeId) {
+    try { refreshVideoCameraMetrics(); } catch (e) { /* ignore */ }
+    return;
+  }
   if (approachInFlight || sceneApproach3dHandle || bgAnimCarouselRunning) return;
   const c = radio.classList;
   if (c.contains('is-scene-approaching') || c.contains('is-scene-arriving')) return;
@@ -10206,6 +10450,7 @@ function resumeGameplayAfterStandby() {
 }
 
 document.addEventListener('visibilitychange', () => {
+  if (videoCamLoop.active) videoCamLoop.lastNow = performance.now();
   if (document.hidden) haltBgAnimationsForStandby();
   else resumeGameplayAfterStandby();
 });
@@ -10563,9 +10808,8 @@ function fitNicheBoxToViewport(box, params, viewW, viewH, aspect) {
   };
 }
 
-/* Calcola nicchia per una skin (Classic / Vintage 50 / Mini Radio 50 hanno formati diversi) */
-function computeNicheLayout(skinId) {
-  const theme = BG_THEMES.find((t) => t.id === bgThemeId);
+/* Calcola nicchia geometrica per un tema e una skin (anche se a riposo il tema è in primo piano) */
+function computeThemeNicheRect(theme, skinId) {
   if (!theme?.niche && !theme?.nicheMini50 && !theme?.nicheVintage50 && !theme?.nicheClassic) return null;
   const params = nicheParamsForSkin(theme, skinId);
   if (!params.niche) return null;
@@ -10610,6 +10854,13 @@ function computeNicheLayout(skinId) {
     h: Math.round(ch)
   };
   return fitNicheBoxToViewport(box, params, viewW, viewH, aspect);
+}
+
+/* Calcola nicchia per una skin (Classic / Vintage 50 / Mini Radio 50 hanno formati diversi) */
+function computeNicheLayout(skinId) {
+  const theme = BG_THEMES.find((t) => t.id === bgThemeId);
+  if (!theme || theme.videoRestPose === 'near' || theme.clickZoom) return null;
+  return computeThemeNicheRect(theme, skinId);
 }
 
 function clearClassicNicheUiScale(el = radio) {
@@ -10657,16 +10908,31 @@ function syncThemeStateOnRadio(theme, opts = {}) {
     radio.classList.remove('has-real-bg');
     try { stopRealBgTheme(); } catch (e) { /* ignore */ }
   }
+  if (!t.videoBg) {
+    radio.classList.remove('has-video-bg');
+    try { stopSceneVideoBg(); } catch (e) { /* ignore */ }
+  }
+  if (!t.clickZoom) {
+    radio.classList.remove('has-photo-zoom-bg');
+    try { stopScenePhotoBg(); } catch (e) { /* ignore */ }
+  }
 }
 
 /* Posiziona la radio dentro lo scomparto dello sfondo (cover + center) */
 function layoutSceneNiche() {
+  if (videoCamLoop.active && videoCamLoop.themeId === bgThemeId) {
+    syncPhoneRadioSize();
+    refreshVideoCameraMetrics();
+    return;
+  }
+  if (radio?.classList.contains('is-video-approaching')) return;
   layoutSceneNicheBox();
   syncPhoneRadioSize();
+  syncSceneVideoRestPose();
 }
 
 function layoutSceneNicheBox() {
-  if (poseNicheLock) return;
+  if (poseNicheLock || radio?.classList.contains('is-video-approaching') || (videoCamLoop.active && videoCamLoop.themeId === bgThemeId)) return;
   if (!radio) return;
   const theme = BG_THEMES.find((t) => t.id === bgThemeId);
   const box = computeNicheLayout(radioSkinId);
@@ -10694,6 +10960,745 @@ function layoutSceneNicheBox() {
   requestAnimationFrame(() => {
     try { placeTuneBridge(); scheduleMarqueeSync(); } catch (e) { /* ignore */ }
   });
+}
+
+/* ——— Ambiente video in loop (es. Ballo salotto): muto, zero impatto su Web Audio ——— */
+const sceneVideoBg = {
+  active: false,
+  src: '',
+  root: null,
+  video: null
+};
+
+function ensureSceneVideoDom() {
+  if (sceneVideoBg.root?.isConnected) return sceneVideoBg.root;
+  const root = document.createElement('div');
+  root.id = 'sceneVideoLayer';
+  root.className = 'scene-video-layer';
+  root.setAttribute('aria-hidden', 'true');
+
+  const video = document.createElement('video');
+  video.className = 'scene-video-el';
+  video.autoplay = true;
+  video.loop = true;
+  video.muted = true;
+  video.defaultMuted = true;
+  video.playsInline = true;
+  video.preload = 'auto';
+  video.setAttribute('autoplay', '');
+  video.setAttribute('loop', '');
+  video.setAttribute('muted', '');
+  video.setAttribute('playsinline', '');
+  video.setAttribute('webkit-playsinline', '');
+  video.addEventListener('playing', () => {
+    video.classList.add('is-ready');
+  });
+  video.addEventListener('loadeddata', () => {
+    video.classList.add('is-ready');
+  });
+
+  root.appendChild(video);
+  if (radio?.parentNode) radio.parentNode.insertBefore(root, radio);
+  else document.body.appendChild(root);
+
+  sceneVideoBg.root = root;
+  sceneVideoBg.video = video;
+  return root;
+}
+
+function startSceneVideoBg(theme) {
+  if (!theme?.videoBg) return;
+  const root = ensureSceneVideoDom();
+  const video = sceneVideoBg.video;
+  sceneVideoBg.active = true;
+  if (theme.image) {
+    root.style.backgroundImage = `url("${theme.image}")`;
+    video.poster = theme.image;
+  } else {
+    root.style.backgroundImage = '';
+    video.removeAttribute('poster');
+  }
+  root.classList.add('is-on');
+  video.muted = true;
+  video.defaultMuted = true;
+  video.loop = true;
+  const nextSrc = `${theme.videoBg}?v=${APP_VERSION}`;
+  if (sceneVideoBg.src !== nextSrc) {
+    sceneVideoBg.src = nextSrc;
+    video.classList.remove('is-ready');
+    video.src = nextSrc;
+    try { video.load(); } catch (e) { /* ignore */ }
+  }
+  if (document.visibilityState !== 'hidden') {
+    const p = video.play();
+    if (p) p.catch(() => {});
+  }
+}
+
+function stopSceneVideoBg() {
+  sceneVideoBg.active = false;
+  if (sceneVideoBg.root) {
+    sceneVideoBg.root.classList.remove('is-on');
+    sceneVideoBg.root.style.transform = '';
+    sceneVideoBg.root.style.transformOrigin = '';
+  }
+  if (sceneVideoBg.video) {
+    try { sceneVideoBg.video.pause(); } catch (e) { /* ignore */ }
+  }
+}
+
+/* ——— Sfondo fotografico con zoom interattivo (es. Scaffale legno noce / panoramico) ——— */
+const scenePhotoZoom = {
+  active: false,
+  src: '',
+  root: null
+};
+
+function ensureScenePhotoDom() {
+  if (scenePhotoZoom.root?.isConnected) return scenePhotoZoom.root;
+  const root = document.createElement('div');
+  root.id = 'scenePhotoLayer';
+  root.className = 'scene-photo-layer';
+  root.setAttribute('aria-hidden', 'true');
+  if (radio?.parentNode) radio.parentNode.insertBefore(root, radio);
+  else document.body.appendChild(root);
+  scenePhotoZoom.root = root;
+  return root;
+}
+
+function startScenePhotoBg(theme) {
+  if (!theme?.image) return;
+  const root = ensureScenePhotoDom();
+  scenePhotoZoom.active = true;
+  if (scenePhotoZoom.src !== theme.image) {
+    scenePhotoZoom.src = theme.image;
+    root.style.backgroundImage = `url("${theme.image}")`;
+  }
+  root.classList.add('is-on');
+}
+
+function stopScenePhotoBg() {
+  scenePhotoZoom.active = false;
+  if (scenePhotoZoom.root) {
+    scenePhotoZoom.root.classList.remove('is-on');
+    scenePhotoZoom.root.style.transform = '';
+    scenePhotoZoom.root.style.transformOrigin = '';
+  }
+}
+
+const VIDEO_CAM_START_HOLD_MS = 1400;
+const VIDEO_CAM_SLOW_ZOOM_MS = 6800;
+const VIDEO_CAM_END_HOLD_MS = 5000;
+const VIDEO_CAM_FAST_ZOOM_MAX_MS = 1100;
+const VIDEO_CAM_FAST_ZOOM_MIN_MS = 420;
+const VIDEO_CAM_KNOB_ZOOM_MAX_MS = 1450;
+const VIDEO_CAM_KNOB_ZOOM_MIN_MS = 550;
+
+/* Pulsanti diretti: cliccandoli NON scatta lo zoom ma si attiva subito il comando richiesto. */
+const CAM_DIRECT_BTN_SEL = '#btnPower, #btnStop, #btnChDown, #btnChUp, .key-well:has(> #btnChDown), .key-well:has(> #btnChUp)';
+/* Regolatori Volume/Tuning: congelano la camera finché li tieni premuti, poi al rilascio va allo zoom. */
+const CAM_KNOB_CONTROL_SEL = '#volKnob, .vol-well, #volNums, #tuneKnob, .tune-well';
+
+const CAM_KNOB_RELEASE_HOLD_MS = 2000;
+
+const camKnobHold = {
+  active: false,
+  pointerId: null,
+  kind: '', /* 'video' | '3d' */
+  resumeTimer: 0
+};
+
+function clearKnobResumeTimer() {
+  if (camKnobHold.resumeTimer) {
+    window.clearTimeout(camKnobHold.resumeTimer);
+    camKnobHold.resumeTimer = 0;
+  }
+}
+
+function clearCamKnobHold() {
+  camKnobHold.active = false;
+  camKnobHold.pointerId = null;
+  camKnobHold.kind = '';
+}
+
+let videoApproachRaf = 0;
+let videoApproachCancel = null;
+let videoApproachSuppressClickUntil = 0;
+
+const videoCamLoop = {
+  active: false,
+  mode: 'video-loop', /* 'video-loop' | 'click-zoom' */
+  themeId: '',
+  theme: null,
+  gen: 0,
+  skinId: '',
+  vw: 0,
+  vh: 0,
+  metrics: null,
+  p: 0,
+  phase: 'idle', /* 'idle-far' | 'hold-start' | 'move' | 'fast-zoom' | 'hold-near' | 'hold-far' */
+  fastZoomGentle: false,
+  fromP: 0,
+  toP: 1,
+  phaseElapsed: 0,
+  phaseDuration: 0,
+  lastNow: 0,
+  onComplete: null,
+  completedOnce: false
+};
+
+function stopVideoApproach(opts = {}) {
+  if (videoApproachRaf) {
+    cancelAnimationFrame(videoApproachRaf);
+    videoApproachRaf = 0;
+  }
+  const fn = videoApproachCancel;
+  videoApproachCancel = null;
+  clearCamKnobHold();
+  videoCamLoop.active = false;
+  videoCamLoop.mode = 'video-loop';
+  videoCamLoop.themeId = '';
+  videoCamLoop.theme = null;
+  videoCamLoop.metrics = null;
+  videoCamLoop.phase = 'idle';
+  videoCamLoop.onComplete = null;
+  videoCamLoop.completedOnce = false;
+  radio?.classList.remove('is-video-approaching');
+  if (typeof fn === 'function' && !opts.silent) {
+    try { fn(); } catch (e) { /* ignore */ }
+  }
+}
+
+function getCameraBackdropEl(theme) {
+  if (theme?.videoBg) return sceneVideoBg.root;
+  if (theme?.clickZoom) return scenePhotoZoom.root;
+  return null;
+}
+
+function refreshVideoCameraMetrics() {
+  if (!videoCamLoop.active || !videoCamLoop.theme || videoCamLoop.themeId !== bgThemeId) return;
+  if (skinSlide || radio?.classList.contains('is-skin-sliding')) return;
+  const m = computeVideoCameraMetrics(videoCamLoop.theme, radioSkinId);
+  if (!m) return;
+  videoCamLoop.metrics = m;
+  videoCamLoop.skinId = radioSkinId;
+  videoCamLoop.vw = window.innerWidth || 0;
+  videoCamLoop.vh = window.innerHeight || 0;
+  applyVideoCameraFrame(m, videoCamLoop.p, { bgEl: getCameraBackdropEl(videoCamLoop.theme) });
+}
+
+function computeVideoCameraMetrics(theme, skinId = radioSkinId) {
+  if (!radio || !chassis || (!theme?.videoBg && !theme?.clickZoom)) return null;
+  const farBox = computeThemeNicheRect(theme, skinId);
+  if (!farBox || farBox.w < 40 || farBox.h < 30) return null;
+  const hadNiche = radio.classList.contains('is-scene-niche');
+  const hadUiScale = radio.classList.contains('is-classic-niche-uiscale');
+  const prevTf = chassis.style.transform;
+  const prevTr = chassis.style.transition;
+  const prevOr = chassis.style.transformOrigin;
+  if (hadNiche) radio.classList.remove('is-scene-niche');
+  if (hadUiScale) radio.classList.remove('is-classic-niche-uiscale');
+  chassis.style.transition = 'none';
+  chassis.style.transform = 'none';
+  chassis.style.transformOrigin = 'center center';
+  try { applyPhoneRadioSizeClasses(radio); } catch (e) { /* ignore */ }
+  void chassis.offsetWidth;
+  const r = chassis.getBoundingClientRect();
+  chassis.style.transform = prevTf;
+  chassis.style.transition = prevTr;
+  chassis.style.transformOrigin = prevOr;
+  if (hadNiche) radio.classList.add('is-scene-niche');
+  if (hadUiScale) radio.classList.add('is-classic-niche-uiscale');
+  if (!r || r.width < 60 || r.height < 40) return null;
+  const nearBox = { left: r.left, top: r.top, w: r.width, h: r.height };
+  const farAr = farBox.w / Math.max(1, farBox.h);
+  const nearAr = nearBox.w / Math.max(1, nearBox.h);
+  const ratioW = nearBox.w / farBox.w;
+  const ratioH = nearBox.h / farBox.h;
+  const scale = Math.abs(nearAr - farAr) > 0.25
+    ? Math.max(1.08, Math.min(ratioW, ratioH))
+    : Math.max(1.02, ratioW);
+  return {
+    farBox,
+    nearBox,
+    farCx: farBox.left + farBox.w / 2,
+    farCy: farBox.top + farBox.h / 2,
+    nearCx: nearBox.left + nearBox.w / 2,
+    nearCy: nearBox.top + nearBox.h / 2,
+    scale
+  };
+}
+
+function applyVideoCameraFrame(metrics, p, opts = {}) {
+  const bgEl = opts.bgEl || getCameraBackdropEl(videoCamLoop.theme) || sceneVideoBg.root;
+  if (!metrics || !bgEl || !chassis) return;
+  const t = clamp(p, 0, 1);
+  const sVid = Math.pow(metrics.scale, t);
+  const u = metrics.scale > 1.001 ? (sVid - 1) / (metrics.scale - 1) : t;
+  const cx = metrics.farCx + (metrics.nearCx - metrics.farCx) * u;
+  const cy = metrics.farCy + (metrics.nearCy - metrics.farCy) * u;
+  const vx = cx - metrics.farCx * sVid;
+  const vy = cy - metrics.farCy * sVid;
+  bgEl.style.transformOrigin = '0 0';
+  bgEl.style.transform = t <= 0.0005
+    ? 'none'
+    : `translate3d(${vx.toFixed(2)}px, ${vy.toFixed(2)}px, 0) scale(${sVid.toFixed(5)})`;
+  if (opts.videoOnly) return;
+  const sCh = sVid / metrics.scale;
+  const dx = cx - metrics.nearCx;
+  const dy = cy - metrics.nearCy;
+  chassis.style.transformOrigin = 'center center';
+  chassis.style.transform = t >= 0.9995
+    ? ''
+    : `translate3d(${dx.toFixed(2)}px, ${dy.toFixed(2)}px, 0) scale(${sCh.toFixed(5)})`;
+}
+
+function syncSceneVideoRestPose(theme = null) {
+  const t = theme || BG_THEMES.find((x) => x.id === bgThemeId);
+  if (!sceneVideoBg.root) return;
+  if (!t?.videoBg) {
+    sceneVideoBg.root.style.transform = '';
+    sceneVideoBg.root.style.transformOrigin = '';
+    return;
+  }
+  if (t.videoRestPose === 'near') {
+    const metrics = computeVideoCameraMetrics(t, radioSkinId);
+    if (metrics) applyVideoCameraFrame(metrics, 1, { videoOnly: true, bgEl: sceneVideoBg.root });
+  } else {
+    sceneVideoBg.root.style.transform = 'none';
+    sceneVideoBg.root.style.transformOrigin = '0 0';
+  }
+}
+
+function syncVideoCamClassesForPose(p, moving) {
+  if (!radio) return;
+  const needGpu = moving || p < 0.995;
+  radio.classList.toggle('is-video-approaching', needGpu);
+}
+
+function triggerVideoFastZoomToNear(opts = {}) {
+  if (!videoCamLoop.active || videoCamLoop.themeId !== bgThemeId) return false;
+  const gentle = Boolean(opts.gentle);
+  /* Se già fermo allo zoom in primo piano: lascia passare il click ai controlli radio e resetta i 5s di sosta. */
+  if ((videoCamLoop.phase === 'hold-near' || videoCamLoop.phase === 'hold-start') && videoCamLoop.p >= 0.995) {
+    videoCamLoop.phase = 'hold-near';
+    videoCamLoop.phaseElapsed = 0;
+    videoCamLoop.phaseDuration = VIDEO_CAM_END_HOLD_MS;
+    videoCamLoop.p = 1;
+    return false;
+  }
+  /* Se è già in fast-zoom verso 1: se era dolce (manopola) e ora clicco fuori, accelera; altrimenti lascia finire. */
+  if (videoCamLoop.phase === 'fast-zoom') {
+    if (videoCamLoop.fastZoomGentle && !gentle) {
+      const dist = Math.max(0.05, 1 - clamp(videoCamLoop.p, 0, 1));
+      videoCamLoop.fromP = clamp(videoCamLoop.p, 0, 1);
+      videoCamLoop.toP = 1;
+      videoCamLoop.phaseElapsed = 0;
+      videoCamLoop.phaseDuration = Math.max(
+        VIDEO_CAM_FAST_ZOOM_MIN_MS,
+        Math.round(VIDEO_CAM_FAST_ZOOM_MAX_MS * Math.pow(dist, 0.72))
+      );
+      videoCamLoop.fastZoomGentle = false;
+      videoCamLoop.lastNow = performance.now();
+    }
+    return true;
+  }
+  /* Bypassa pause (5s o partenza o fermo distante) e movimento lento: telecamera torna allo zoom (p -> 1). */
+  const dist = Math.max(0.05, 1 - clamp(videoCamLoop.p, 0, 1));
+  const maxMs = gentle ? VIDEO_CAM_KNOB_ZOOM_MAX_MS : VIDEO_CAM_FAST_ZOOM_MAX_MS;
+  const minMs = gentle ? VIDEO_CAM_KNOB_ZOOM_MIN_MS : VIDEO_CAM_FAST_ZOOM_MIN_MS;
+  const dur = Math.max(minMs, Math.round(maxMs * Math.pow(dist, 0.72)));
+  videoCamLoop.phase = 'fast-zoom';
+  videoCamLoop.fastZoomGentle = gentle;
+  videoCamLoop.fromP = clamp(videoCamLoop.p, 0, 1);
+  videoCamLoop.toP = 1;
+  videoCamLoop.phaseElapsed = 0;
+  videoCamLoop.phaseDuration = dur;
+  videoCamLoop.lastNow = performance.now();
+  if (chassis) chassis.style.transition = 'none';
+  syncVideoCamClassesForPose(videoCamLoop.p, true);
+  return true;
+}
+
+function startInteractiveCameraEngine(theme, opts = {}) {
+  const isClickZoom = opts.mode === 'click-zoom';
+  if (!radio || !chassis) return;
+  if (isClickZoom ? !theme?.clickZoom : !theme?.videoBg) return;
+
+  stopVideoApproach({ silent: true });
+  cancelBootParkedSceneWorld();
+  stopWorld3dBg();
+  stopSceneApproach({ keepDom: false, keepHidden: false, keepChassisPin: false });
+  const myGen = ++approachGen;
+  sceneApproachArmedAt = performance.now();
+
+  const isOut = !isClickZoom && theme.approachVideo === 'out';
+  const animStartNear = isClickZoom && Boolean(opts.animStartNear);
+  const startZoomedForSettings = !isClickZoom && isMonitorSettingsOpen();
+  const startP = (isOut || animStartNear || startZoomedForSettings) ? 1 : 0;
+  const firstTargetP = (isOut || animStartNear || startZoomedForSettings) ? 0 : 1;
+
+  radio.classList.remove('has-scene-bg', 'has-real-bg', 'has-world-3d-bg', 'is-fit-fullscreen');
+  radio.style.removeProperty('--scene-bg');
+  radio.style.removeProperty('--scene-bg-size');
+  radio.style.removeProperty('--scene-bg-pos');
+  syncThemeStateOnRadio(theme, { keepLiveFace: false });
+  clearSceneNicheState(radio);
+  if (isClickZoom) {
+    radio.classList.add('has-photo-zoom-bg');
+    startScenePhotoBg(theme);
+  } else {
+    radio.classList.add('has-video-bg');
+    startSceneVideoBg(theme);
+  }
+  applyRadioSkin({ light: true });
+
+  const bgEl = getCameraBackdropEl(theme);
+  const metrics = computeVideoCameraMetrics(theme, radioSkinId);
+  if (!metrics || !bgEl) {
+    radio.classList.remove('is-video-approaching');
+    if (!isClickZoom) applySceneBg();
+    try { opts.onComplete?.(); } catch (e) { /* ignore */ }
+    return;
+  }
+
+  chassis.style.transition = 'none';
+  chassis.style.opacity = '1';
+  chassis.style.filter = 'none';
+
+  videoCamLoop.active = true;
+  videoCamLoop.mode = isClickZoom ? 'click-zoom' : 'video-loop';
+  videoCamLoop.themeId = theme.id;
+  videoCamLoop.theme = theme;
+  videoCamLoop.gen = myGen;
+  videoCamLoop.skinId = radioSkinId;
+  videoCamLoop.vw = window.innerWidth || 0;
+  videoCamLoop.vh = window.innerHeight || 0;
+  videoCamLoop.metrics = metrics;
+  videoCamLoop.p = startP;
+  videoCamLoop.phase = isClickZoom
+    ? (animStartNear ? 'hold-start' : 'idle-far')
+    : (startZoomedForSettings ? 'hold-near' : 'hold-start');
+  videoCamLoop.fromP = startP;
+  videoCamLoop.toP = firstTargetP;
+  videoCamLoop.phaseElapsed = 0;
+  videoCamLoop.phaseDuration = isClickZoom
+    ? (animStartNear ? 1800 : 0)
+    : (startZoomedForSettings ? VIDEO_CAM_END_HOLD_MS : VIDEO_CAM_START_HOLD_MS);
+  videoCamLoop.lastNow = performance.now();
+  videoCamLoop.onComplete = typeof opts.onComplete === 'function' ? opts.onComplete : null;
+  videoCamLoop.completedOnce = false;
+
+  applyVideoCameraFrame(metrics, startP, { bgEl });
+  syncVideoCamClassesForPose(startP, false);
+  if (startP >= 0.9995 && chassis) {
+    chassis.style.transition = '';
+    chassis.style.transform = '';
+    chassis.style.transformOrigin = '';
+  }
+
+  const notifyOnce = () => {
+    if (videoCamLoop.completedOnce) return;
+    videoCamLoop.completedOnce = true;
+    const cb = videoCamLoop.onComplete;
+    videoCamLoop.onComplete = null;
+    if (typeof cb === 'function') {
+      try { cb(); } catch (e) { /* ignore */ }
+    }
+  };
+
+  videoApproachCancel = () => {
+    notifyOnce();
+  };
+
+  const easeInOutQuad = (x) => (x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2);
+  const easeOutCubic = (x) => 1 - Math.pow(1 - x, 3);
+
+  const enterNearHold = () => {
+    videoCamLoop.p = 1;
+    videoCamLoop.phase = 'hold-near';
+    videoCamLoop.phaseElapsed = 0;
+    videoCamLoop.phaseDuration = VIDEO_CAM_END_HOLD_MS;
+    applyVideoCameraFrame(videoCamLoop.metrics, 1, { bgEl: getCameraBackdropEl(videoCamLoop.theme) });
+    syncVideoCamClassesForPose(1, false);
+    if (chassis) {
+      chassis.style.transition = '';
+      chassis.style.transform = '';
+      chassis.style.transformOrigin = '';
+    }
+    requestAnimationFrame(() => {
+      try { placeTuneBridge(); scheduleMarqueeSync(); } catch (e) { /* ignore */ }
+    });
+    notifyOnce();
+  };
+
+  const enterFarHold = () => {
+    videoCamLoop.p = 0;
+    videoCamLoop.phase = isClickZoom ? 'idle-far' : 'hold-far';
+    videoCamLoop.phaseElapsed = 0;
+    videoCamLoop.phaseDuration = isClickZoom ? 0 : VIDEO_CAM_END_HOLD_MS;
+    applyVideoCameraFrame(videoCamLoop.metrics, 0, { bgEl: getCameraBackdropEl(videoCamLoop.theme) });
+    syncVideoCamClassesForPose(0, false);
+    notifyOnce();
+  };
+
+  const startSlowMove = (fromP, toP) => {
+    videoCamLoop.phase = 'move';
+    videoCamLoop.fromP = fromP;
+    videoCamLoop.toP = toP;
+    videoCamLoop.phaseElapsed = 0;
+    videoCamLoop.phaseDuration = VIDEO_CAM_SLOW_ZOOM_MS;
+    if (chassis) chassis.style.transition = 'none';
+    syncVideoCamClassesForPose(videoCamLoop.p, true);
+  };
+
+  const tick = (now) => {
+    if (!videoCamLoop.active || videoCamLoop.gen !== myGen || bgThemeId !== theme.id) {
+      videoApproachRaf = 0;
+      return;
+    }
+    const prevNow = videoCamLoop.lastNow || now;
+    videoCamLoop.lastNow = now;
+    const paused = document.hidden
+      || Boolean(skinSlide?.armed)
+      || radio?.classList.contains('is-skin-sliding')
+      || camKnobHold.active;
+    if (paused) {
+      /* Volume/Tuning premuti: congela la camera esattamente dove si trova (niente avanzamento). */
+      if (camKnobHold.active && videoCamLoop.metrics) {
+        applyVideoCameraFrame(videoCamLoop.metrics, videoCamLoop.p, {
+          bgEl: getCameraBackdropEl(videoCamLoop.theme)
+        });
+      }
+      videoApproachRaf = requestAnimationFrame(tick);
+      return;
+    }
+    const vw = window.innerWidth || 0;
+    const vh = window.innerHeight || 0;
+    if (videoCamLoop.skinId !== radioSkinId || videoCamLoop.vw !== vw || videoCamLoop.vh !== vh) {
+      refreshVideoCameraMetrics();
+    }
+    const dt = Math.min(2500, Math.max(0, now - prevNow));
+    const curBgEl = getCameraBackdropEl(videoCamLoop.theme);
+    const settingsOpen = isMonitorSettingsOpen();
+
+    if (settingsOpen) {
+      if (!isClickZoom) {
+        /* Impostazioni aperte sul tema video: la radio resta zoommata in gameplay e non si allontana. */
+        if (videoCamLoop.phase !== 'fast-zoom') {
+          if (videoCamLoop.p < 0.995) {
+            triggerVideoFastZoomToNear();
+          } else {
+            videoCamLoop.p = 1;
+            videoCamLoop.phase = 'hold-near';
+            videoCamLoop.phaseElapsed = 0;
+            videoCamLoop.phaseDuration = VIDEO_CAM_END_HOLD_MS;
+            applyVideoCameraFrame(videoCamLoop.metrics, 1, { bgEl: curBgEl });
+            syncVideoCamClassesForPose(1, false);
+            videoApproachRaf = requestAnimationFrame(tick);
+            return;
+          }
+        }
+      } else {
+        /* Impostazioni aperte su scaffale: non far partire/continuare movimenti finché restano aperte. */
+        if (videoCamLoop.phase === 'hold-near') {
+          videoCamLoop.phaseElapsed = 0;
+          videoApproachRaf = requestAnimationFrame(tick);
+          return;
+        }
+        if (videoCamLoop.phase === 'move' || videoCamLoop.phase === 'hold-start' || videoCamLoop.phase === 'idle-far') {
+          videoApproachRaf = requestAnimationFrame(tick);
+          return;
+        }
+      }
+    }
+
+    videoCamLoop.phaseElapsed += dt;
+
+    if (videoCamLoop.phase === 'idle-far') {
+      /* Scaffale legno noce / panoramico a riposo distante: aspetta il click dell'utente. */
+      applyVideoCameraFrame(videoCamLoop.metrics, 0, { bgEl: curBgEl });
+    } else if (videoCamLoop.phase === 'hold-start') {
+      applyVideoCameraFrame(videoCamLoop.metrics, videoCamLoop.p, { bgEl: curBgEl });
+      if (videoCamLoop.phaseElapsed >= videoCamLoop.phaseDuration) {
+        startSlowMove(startP, firstTargetP);
+      }
+    } else if (videoCamLoop.phase === 'hold-knob') {
+      /* Dopo il rilascio di Volume/Tuning: resta fermo 2s, poi va allo zoom a velocità normale. */
+      applyVideoCameraFrame(videoCamLoop.metrics, videoCamLoop.p, { bgEl: curBgEl });
+      if (videoCamLoop.phaseElapsed >= videoCamLoop.phaseDuration) {
+        const from = clamp(videoCamLoop.p, 0, 1);
+        const dist = Math.max(0, 1 - from);
+        if (dist < 0.004) {
+          enterNearHold();
+        } else {
+          videoCamLoop.phase = 'move';
+          videoCamLoop.fromP = from;
+          videoCamLoop.toP = 1;
+          videoCamLoop.phaseElapsed = 0;
+          videoCamLoop.phaseDuration = Math.max(400, Math.round(VIDEO_CAM_SLOW_ZOOM_MS * dist));
+          if (chassis) chassis.style.transition = 'none';
+          syncVideoCamClassesForPose(from, true);
+        }
+      }
+    } else if (videoCamLoop.phase === 'hold-near') {
+      if (videoCamLoop.phaseElapsed >= videoCamLoop.phaseDuration) {
+        startSlowMove(1, 0);
+      }
+    } else if (videoCamLoop.phase === 'hold-far') {
+      applyVideoCameraFrame(videoCamLoop.metrics, 0, { bgEl: curBgEl });
+      if (videoCamLoop.phaseElapsed >= videoCamLoop.phaseDuration) {
+        startSlowMove(0, 1);
+      }
+    } else if (videoCamLoop.phase === 'move' || videoCamLoop.phase === 'fast-zoom') {
+      const u = videoCamLoop.phaseDuration > 0
+        ? Math.min(1, videoCamLoop.phaseElapsed / videoCamLoop.phaseDuration)
+        : 1;
+      const e = videoCamLoop.phase === 'fast-zoom' ? easeOutCubic(u) : easeInOutQuad(u);
+      videoCamLoop.p = videoCamLoop.fromP + (videoCamLoop.toP - videoCamLoop.fromP) * e;
+      applyVideoCameraFrame(videoCamLoop.metrics, videoCamLoop.p, { bgEl: curBgEl });
+      if (u >= 1) {
+        if (videoCamLoop.toP >= 0.5) enterNearHold();
+        else enterFarHold();
+      }
+    }
+
+    videoApproachRaf = requestAnimationFrame(tick);
+  };
+
+  videoApproachRaf = requestAnimationFrame(tick);
+}
+
+function playSceneApproachVideo(theme, opts = {}) {
+  startInteractiveCameraEngine(theme, { ...opts, mode: 'video-loop' });
+}
+
+function playSceneApproachClickZoom(theme, opts = {}) {
+  startInteractiveCameraEngine(theme, { ...opts, mode: 'click-zoom', animStartNear: true });
+}
+
+function startSceneClickZoom(theme) {
+  startInteractiveCameraEngine(theme, { mode: 'click-zoom', animStartNear: false });
+}
+
+/* Tap/click su Ballo salotto, scaffali e animazioni 3D (Soggiorno radio, Banco falegname):
+   - su Power, Pausa, CH−, CH+: nessun zoom, parte subito il pulsante;
+   - su Volume o Tuning: l'animazione si ferma finché tieni premuto; al rilascio resta ferma 2s, poi va allo zoom a velocità normale;
+   - altrove (fuori impostazioni): zoom fluido più rapido verso la radio. */
+window.addEventListener('pointerdown', (event) => {
+  if (event.target?.closest?.('.monitor-settings, .bg-theme-item, .settings-btn')) return;
+
+  const isVideoOrShelf = Boolean(videoCamLoop.active && videoCamLoop.themeId === bgThemeId);
+  const is3dApproach = Boolean(
+    !isVideoOrShelf
+    && sceneApproach3dHandle?.setPaused
+    && (radio?.classList.contains('is-scene-approaching') || approachInFlight)
+  );
+  if (!isVideoOrShelf && !is3dApproach) return;
+  if (performance.now() - sceneApproachArmedAt < 220) return;
+
+  /* 1. Pulsanti diretti (Power, Pausa, CH−, CH+): nessun zoom, esegue subito il comando. */
+  if (event.target?.closest?.(CAM_DIRECT_BTN_SEL)) {
+    if (isVideoOrShelf && videoCamLoop.phase === 'hold-near' && videoCamLoop.p >= 0.995) {
+      videoCamLoop.phaseElapsed = 0;
+    }
+    return;
+  }
+
+  /* 2. Volume / Tuning: congela subito. Lo zoom parte solo 2s dopo il rilascio, a velocità normale. */
+  if (event.target?.closest?.(CAM_KNOB_CONTROL_SEL)) {
+    clearKnobResumeTimer();
+    if (isVideoOrShelf) {
+      camKnobHold.active = true;
+      camKnobHold.pointerId = event.pointerId ?? null;
+      camKnobHold.kind = 'video';
+      if (videoCamLoop.phase === 'hold-near' && videoCamLoop.p >= 0.995) {
+        videoCamLoop.phaseElapsed = 0;
+      }
+    } else if (is3dApproach) {
+      camKnobHold.active = true;
+      camKnobHold.pointerId = event.pointerId ?? null;
+      camKnobHold.kind = '3d';
+      try { sceneApproach3dHandle.setPaused?.(true); } catch (e) { /* ignore */ }
+    }
+    return;
+  }
+
+  /* 3. Click da qualsiasi altra parte: zoom affrettato fluido (non istantaneo) verso la radio. */
+  if (isVideoOrShelf) {
+    const intercepted = triggerVideoFastZoomToNear({ gentle: false });
+    if (intercepted) {
+      videoApproachSuppressClickUntil = performance.now() + 380;
+      try { event.preventDefault(); event.stopImmediatePropagation(); } catch (e) { /* ignore */ }
+    }
+  } else if (is3dApproach) {
+    clearKnobResumeTimer();
+    let accelerated = false;
+    try { sceneApproach3dHandle.setPaused?.(false); } catch (e) { /* ignore */ }
+    try { accelerated = Boolean(sceneApproach3dHandle.accelerate({ gentle: false, maxMs: 1050, minMs: 380 })); } catch (e) { /* ignore */ }
+    if (accelerated) {
+      videoApproachSuppressClickUntil = performance.now() + 380;
+      try { event.preventDefault(); event.stopImmediatePropagation(); } catch (e) { /* ignore */ }
+    }
+  }
+}, { capture: true });
+
+function releaseCamKnobHold(event) {
+  if (camKnobHold.active) {
+    if (camKnobHold.pointerId != null && event?.pointerId != null && event.pointerId !== camKnobHold.pointerId) return;
+    const kind = camKnobHold.kind;
+    clearCamKnobHold();
+    if (kind === 'video' && videoCamLoop.active && videoCamLoop.themeId === bgThemeId) {
+      videoCamLoop.lastNow = performance.now();
+      if (videoCamLoop.p >= 0.995) {
+        videoCamLoop.phase = 'hold-near';
+        videoCamLoop.phaseElapsed = 0;
+        videoCamLoop.phaseDuration = VIDEO_CAM_END_HOLD_MS;
+      } else {
+        videoCamLoop.phase = 'hold-knob';
+        videoCamLoop.phaseElapsed = 0;
+        videoCamLoop.phaseDuration = CAM_KNOB_RELEASE_HOLD_MS;
+        applyVideoCameraFrame(videoCamLoop.metrics, videoCamLoop.p, {
+          bgEl: getCameraBackdropEl(videoCamLoop.theme)
+        });
+      }
+    } else if (kind === '3d' && sceneApproach3dHandle) {
+      clearKnobResumeTimer();
+      camKnobHold.resumeTimer = window.setTimeout(() => {
+        camKnobHold.resumeTimer = 0;
+        try { sceneApproach3dHandle?.setPaused?.(false); } catch (e) { /* ignore */ }
+      }, CAM_KNOB_RELEASE_HOLD_MS);
+    }
+    return;
+  }
+  if (!videoCamLoop.active || videoCamLoop.themeId !== bgThemeId) return;
+  if (videoCamLoop.phase === 'hold-near' && videoCamLoop.p >= 0.995) {
+    videoCamLoop.phaseElapsed = 0;
+  }
+}
+
+window.addEventListener('pointerup', releaseCamKnobHold, { passive: true, capture: true });
+window.addEventListener('pointercancel', releaseCamKnobHold, { passive: true, capture: true });
+
+window.addEventListener('click', (event) => {
+  if (performance.now() < videoApproachSuppressClickUntil) {
+    try { event.preventDefault(); event.stopPropagation(); } catch (e) { /* ignore */ }
+  }
+}, { capture: true });
+
+function pauseSceneVideoBg() {
+  if (!sceneVideoBg.active || !sceneVideoBg.video) return;
+  try { sceneVideoBg.video.pause(); } catch (e) { /* ignore */ }
+}
+
+function resumeSceneVideoBg() {
+  if (!sceneVideoBg.active || !sceneVideoBg.video) return;
+  if (document.visibilityState === 'hidden') return;
+  sceneVideoBg.video.muted = true;
+  if (sceneVideoBg.video.paused) {
+    const p = sceneVideoBg.video.play();
+    if (p) p.catch(() => {});
+  }
 }
 
 function scheduleFullscreenFit() {
@@ -11353,15 +12358,19 @@ function applySceneBg(opts = {}) {
     stopWorld3dBg();
   }
   const isReal = Boolean(theme?.realCam);
-  const has = Boolean(theme?.image) && !keepWorld && !isReal;
+  const isVideoBg = Boolean(theme?.videoBg) && !keepWorld && !isReal;
+  const isPhotoZoomBg = Boolean(theme?.clickZoom && theme?.image) && !keepWorld && !isReal && !isVideoBg;
+  const has = Boolean(theme?.image) && !keepWorld && !isReal && !isVideoBg && !isPhotoZoomBg;
   const fitFs = theme?.fit === 'fullscreen';
   if (!radio) return;
   radio.classList.toggle('has-real-bg', isReal);
+  radio.classList.toggle('has-video-bg', isVideoBg);
+  radio.classList.toggle('has-photo-zoom-bg', isPhotoZoomBg);
   radio.classList.toggle('has-scene-bg', has);
   radio.classList.toggle('has-world-3d-bg', keepWorld);
   radio.classList.toggle('is-fit-fullscreen', fitFs);
   /* Nicchia effettiva: layoutSceneNiche (anche solo nicheMini50 / Vintage / Classic) */
-  radio.classList.toggle('is-scene-niche', Boolean(theme?.niche));
+  radio.classList.toggle('is-scene-niche', Boolean(theme?.niche && theme?.videoRestPose !== 'near' && !theme?.clickZoom));
   syncThemeStateOnRadio(theme, { keepLiveFace: Boolean(keepWorld || opts.keepBg) });
   applyRadioSkin();
   if (isReal && !opts.keepBg) {
@@ -11369,6 +12378,33 @@ function applySceneBg(opts = {}) {
     radio.style.removeProperty('--scene-bg-size');
     radio.style.removeProperty('--scene-bg-pos');
     try { startRealBgTheme({ silent: Boolean(opts.silent) }); } catch (e) { /* ignore */ }
+  } else if (isVideoBg && !opts.keepBg) {
+    radio.style.removeProperty('--scene-bg');
+    radio.style.removeProperty('--scene-bg-size');
+    radio.style.removeProperty('--scene-bg-pos');
+    try { startSceneVideoBg(theme); } catch (e) { /* ignore */ }
+    if (theme.approachVideo && (!videoCamLoop.active || videoCamLoop.themeId !== theme.id)) {
+      requestAnimationFrame(() => {
+        if (bgThemeId === theme.id && (!videoCamLoop.active || videoCamLoop.themeId !== theme.id)) {
+          try { playSceneApproachVideo(theme); } catch (e) { /* ignore */ }
+        }
+      });
+    }
+  } else if (isPhotoZoomBg && !opts.keepBg) {
+    radio.style.removeProperty('--scene-bg');
+    radio.style.removeProperty('--scene-bg-size');
+    radio.style.removeProperty('--scene-bg-pos');
+    try { startScenePhotoBg(theme); } catch (e) { /* ignore */ }
+    if (!videoCamLoop.active || videoCamLoop.themeId !== theme.id) {
+      try { startSceneClickZoom(theme); } catch (e) { /* ignore */ }
+      if (!videoCamLoop.active) {
+        requestAnimationFrame(() => {
+          if (bgThemeId === theme.id && (!videoCamLoop.active || videoCamLoop.themeId !== theme.id)) {
+            try { startSceneClickZoom(theme); } catch (e) { /* ignore */ }
+          }
+        });
+      }
+    }
   } else if (has && !opts.keepBg) {
     if (theme.id === 'banco-falegname') {
       /* Sempre HQ/freeze gameplay con radio: mai banco-falegname-vuoto. */
@@ -11454,6 +12490,7 @@ function paintBgThemeFocus() {
 function stopSceneApproach(opts = {}) {
   if (!opts.keepGen) approachGen += 1;
   approachInFlight = false;
+  stopVideoApproach({ silent: true });
   window.clearTimeout(sceneApproachTimer);
   window.clearTimeout(sceneApproachMidTimer);
   sceneApproachTimer = 0;
@@ -11471,9 +12508,11 @@ function stopSceneApproach(opts = {}) {
   if (!opts.keepChassisPin) {
     clearClassicLive3dFace();
   }
-  radio?.classList.remove('is-scene-approaching', 'is-scene-arriving');
+  radio?.classList.remove('is-scene-approaching', 'is-scene-arriving', 'is-video-approaching');
   if (chassis) {
     chassis.style.transition = 'none';
+    chassis.style.transform = '';
+    chassis.style.transformOrigin = '';
     /* Mai lasciare opacity vuota dopo un hide: la radio gameplay spariva. */
     if (!opts.keepChassisPin) {
       chassis.style.opacity = opts.keepHidden ? '0' : '1';
@@ -11982,13 +13021,35 @@ function playSceneApproachPhotos(theme, opts = {}) {
 }
 
 function playSceneApproach(theme, opts = {}) {
-  if (!radio || !theme?.approach) return;
+  if (!radio || (!theme?.approach && !theme?.clickZoom)) return;
+  if (opts.fromAuto && isMonitorSettingsOpen()) {
+    try { opts.onComplete?.(); } catch (e) { /* ignore */ }
+    return;
+  }
   clearPoseNicheLock();
   sceneApproachArmedAt = performance.now();
   /* Chiudi settings senza toccare il layout corrente prima che parta il 3D. */
   try {
     if (isMonitorSettingsOpen()) openMonitorSettings(false);
   } catch (e) { /* ignore */ }
+
+  if (theme.approachVideo && theme.videoBg) {
+    playSceneApproachVideo(theme, opts);
+    return;
+  }
+
+  if (theme.clickZoom && theme.image) {
+    /* In animazione (carosello o timer): parte zoommato in primo piano e poi torna lentamente alla posizione distante. */
+    if (!opts.fromCarousel && videoCamLoop.active && videoCamLoop.themeId === theme.id && videoCamLoop.p < 0.5) {
+      /* Già su questo scaffale distante: zoom fluido avanti -> sosta -> ritorno lento indietro. */
+      videoCamLoop.onComplete = typeof opts.onComplete === 'function' ? opts.onComplete : null;
+      videoCamLoop.completedOnce = false;
+      triggerVideoFastZoomToNear();
+    } else {
+      playSceneApproachClickZoom(theme, opts);
+    }
+    return;
+  }
 
   /* Animazione 3D: NON cambiare tema, sfondo, nicchia o visibilità radio prima che il 3D
      abbia renderizzato il 1° frame (onReady). Così parte direttamente l'animazione per com'è! */
@@ -12208,6 +13269,7 @@ function syncV50PaintSize() {
 
 function applyV50Zoom() {
   if (!chassis || classicLive3dActive) return;
+  if (videoCamLoop.active && videoCamLoop.themeId === bgThemeId && videoCamLoop.p < 0.999) return;
   if (!v50EditOn || radioSkinId !== 'vintage50') {
     chassis.style.transform = '';
     return;
@@ -12543,6 +13605,7 @@ function applyRadioSkin(opts = {}) {
     if (v50LampFm) v50LampFm.classList.toggle('is-lit', state.power && state.band === 'fm');
     if (v50LampAm) v50LampAm.classList.toggle('is-lit', state.power && state.band === 'am');
     paintV50DialWx();
+    try { paintDialAlarmIco(); } catch (e) { /* ignore */ }
     applySMeterNeedles(sMeterSmooth);
     try { paintStereoPilot(); } catch (e) { /* ignore */ }
     if (!light) {
@@ -12621,8 +13684,8 @@ const RADIO_SKIN_ORDER = ['', 'vintage50', 'mini50'];
 const SKIN_SLIDE_EDGE = 44;
 const SKIN_SLIDE_COMMIT = 72;
 const SKIN_SLIDE_MS = 340;
-/* Solo scaffali: la radio uscente fa più strada e più in fretta (niente “si ferma e poi sparisce”). */
-const SKIN_SLIDE_WIDE_EXIT_THEMES = new Set(['scaffale-panoramico', 'scaffale-legno-noce']);
+/* Solo scaffali / ambienti con nicchia: la radio uscente fa più strada e più in fretta. */
+const SKIN_SLIDE_WIDE_EXIT_THEMES = new Set(['scaffale-panoramico', 'scaffale-legno-noce', 'ballo-salotto', 'ballo-salotto-out']);
 
 function skinSlideUsesWideExit() {
   return SKIN_SLIDE_WIDE_EXIT_THEMES.has(String(bgThemeId || ''));
@@ -12871,7 +13934,7 @@ function syncSkinGhostPower(ghost, ghostChassis, nextId = '') {
   }
 
   /* Luci dial: copia stato live (già acceso = già lit, niente fade). */
-  ['v50CitySr', 'v50CityCt', 'v50CityAg', 'v50WxSun', 'v50WxMoon', 'v50WxCloud', 'v50WxRain'].forEach((id) => {
+  ['v50CitySr', 'v50CityCt', 'v50CityAg', 'v50WxSun', 'v50WxMoon', 'v50WxCloud', 'v50WxRain', 'v50AlarmLamp'].forEach((id) => {
     const live = document.getElementById(id);
     const node = ghostChassis.querySelector(`#${id}`);
     if (node && live) node.classList.toggle('is-lit', live.classList.contains('is-lit'));
@@ -13035,7 +14098,7 @@ function buildRadioSkinGhost(nextId) {
   const ghost = document.createElement('div');
   ghost.className = 'radio radio-slide-ghost';
   ghost.dataset.bgTheme = radio?.dataset?.bgTheme || '';
-  ['is-fit-fullscreen', 'has-scene-bg', 'has-real-bg', 'skin-acciaio'].forEach((cls) => {
+  ['is-fit-fullscreen', 'has-scene-bg', 'has-real-bg', 'has-video-bg', 'skin-acciaio'].forEach((cls) => {
     if (radio.classList.contains(cls)) ghost.classList.add(cls);
   });
   try {
@@ -13427,11 +14490,15 @@ function onSkinSlidePointerDown(event) {
     radio.classList.remove('is-skin-sliding', 'is-skin-commit');
     skinSlideClearChassisMotion();
   }
-  if (radio?.classList.contains('is-scene-approaching') || radio?.classList.contains('is-scene-arriving')) {
+  if (!videoCamLoop.active && (radio?.classList.contains('is-scene-approaching') || radio?.classList.contains('is-scene-arriving'))) {
     const born = performance.now() - sceneApproachArmedAt;
     const onControl = event.target?.closest?.('button, a, input, select, textarea, .monitor-settings, .bg-theme-item, .knob, .key-well, .vol-wrap, .tune-bridge');
-    /* Swipe/tap a metà carrellata: NON congelare a metà — torna allo sfondo fermo all’arrivo. */
+    /* Swipe/tap a metà carrellata: su Soggiorno radio zoom affrettato fluido; altrove torna allo sfondo fermo. */
     if (born > 250 && !onControl) {
+      if (bgThemeId === 'soggiorno-radio' && sceneApproach3dHandle?.accelerate) {
+        try { sceneApproach3dHandle.accelerate({ gentle: false, maxMs: 1050, minMs: 380 }); } catch (e) { /* ignore */ }
+        return;
+      }
       try { abortSceneApproachToStable(); } catch (e) { /* ignore */ }
     } else if (onControl) {
       return;
@@ -14332,23 +15399,50 @@ function bgAnimCarouselGapMs() {
   return Math.max(3, bgAnimCarouselSec || 5) * 1000;
 }
 
+const CAROUSEL_PREFERRED_ORDER = [
+  'soggiorno-radio',
+  'ballo-salotto',
+  'scaffale-legno-noce',
+  'banco-falegname',
+  'ballo-salotto-out',
+  'scaffale-panoramico'
+];
+
+function isAnimatableTheme(t) {
+  if (!t) return false;
+  if (t.approach && ((t.approach3d && t.approachModel) || (t.approachVideo && t.videoBg))) return true;
+  if (t.clickZoom && t.image) return true;
+  return false;
+}
+
 function approach3dThemes() {
-  return BG_THEMES.filter((t) => t.approach && t.approach3d && t.approachModel);
+  const skip = SKIP_BG_THEME_IDS_BY_SKIN[radioSkinId];
+  const eligible = BG_THEMES.filter((t) => isAnimatableTheme(t) && (!skip || !skip.has(t.id)));
+  /* Ordina secondo la sequenza intervallata: i due temi video ballo NON sono mai adiacenti. */
+  const byId = new Map(eligible.map((t) => [t.id, t]));
+  const ordered = [];
+  CAROUSEL_PREFERRED_ORDER.forEach((id) => {
+    const t = byId.get(id);
+    if (t) {
+      ordered.push(t);
+      byId.delete(id);
+    }
+  });
+  byId.forEach((t) => ordered.push(t));
+  return ordered;
 }
 
 function currentApproach3dTheme() {
   const theme = BG_THEMES.find((t) => t.id === bgThemeId);
-  if (!theme?.approach || !theme.approach3d || !theme.approachModel) return null;
-  return theme;
+  return isAnimatableTheme(theme) ? theme : null;
 }
 
 function canRunBgAnimationIdle() {
   if (!bgAnimationOn) return false;
   if (edit3dOn) return false;
-  /* Mai animazioni a schermo nascosto o in standby: al ritorno si vede sempre il gameplay fermo. */
-  if (document.hidden || radio?.classList.contains('is-idle-standby')) return false;
-  if (bgAnimCarouselOn) return approach3dThemes().length > 0;
-  return Boolean(currentApproach3dTheme());
+  /* Mai animazioni a schermo nascosto, in standby o con impostazioni aperte. */
+  if (document.hidden || radio?.classList.contains('is-idle-standby') || isMonitorSettingsOpen()) return false;
+  return approach3dThemes().length > 0;
 }
 
 function clearBgAnimationTimer() {
@@ -14396,11 +15490,26 @@ function abortBgAnimCarousel() {
 function noteBgAnimationActivity() {
   if (!bgAnimationOn) return;
   if (Date.now() < bgAnimIgnoreActivityUntil) return;
-  /* Il 3D è in volo anche prima di onReady: il frame del signal non deve spegnerlo. */
-  if (approachInFlight || sceneApproach3dHandle) return;
-  if (radio?.classList.contains('is-scene-approaching') || radio?.classList.contains('is-scene-arriving')) return;
-  if (bgAnimCarouselRunning || bgAnimCarouselTimer) {
-    abortBgAnimCarousel();
+  /* Un tocco durante la sequenza NON deve saltare al tema successivo:
+     resta su questo tema e il tempo di attesa ricomincia da capo. */
+  stayOnCurrentThemeAfterTouch();
+}
+
+/* Interrompe solo il passaggio al tema successivo. L'animazione del tema corrente resta dov'è. */
+function stayOnCurrentThemeAfterTouch() {
+  const sequencing = Boolean(
+    bgAnimCarouselRunning || bgAnimCarouselTimer || bgAnimGapResolve || bgAnimApproachFinish
+  );
+  if (sequencing) {
+    bgAnimCarouselAbort = true;
+    bgAnimCarouselHomeId = null;
+    clearBgAnimCarouselTimer();
+    if (bgAnimGapResolve) {
+      const resume = bgAnimGapResolve;
+      bgAnimGapResolve = null;
+      try { resume(); } catch (e) { /* ignore */ }
+    }
+    bgAnimCarouselRunning = false;
   }
   if (canRunBgAnimationIdle()) scheduleBgAnimation(bgAnimationIntervalMs());
   else clearBgAnimationTimer();
@@ -14438,7 +15547,7 @@ function waitBgAnimCarouselGap(ms) {
   });
 }
 
-function playSceneApproachAsync(theme) {
+function playSceneApproachAsync(theme, extraOpts = {}) {
   return new Promise((resolve) => {
     let done = false;
     const finish = () => {
@@ -14449,7 +15558,7 @@ function playSceneApproachAsync(theme) {
     };
     bgAnimApproachFinish = finish;
     try {
-      playSceneApproach(theme, { onComplete: finish });
+      playSceneApproach(theme, { ...extraOpts, onComplete: finish });
     } catch (e) {
       try { stopSceneApproach(); } catch (err) { /* ignore */ }
       if (chassis) {
@@ -14459,7 +15568,7 @@ function playSceneApproachAsync(theme) {
       finish();
       return;
     }
-    /* Safety: sblocca carosello e ripristina radio se il 3D resta appeso (soggiorno). */
+    /* Safety: sblocca la sequenza se un 3D resta appeso (soggiorno / falegname). */
     window.setTimeout(() => {
       if (done) return;
       try { sceneApproach3dHandle?.stop?.(); } catch (e) { /* ignore */ }
@@ -14470,7 +15579,7 @@ function playSceneApproachAsync(theme) {
         chassis.style.filter = 'none';
       }
       finish();
-    }, 18000);
+    }, theme?.approach3d ? 28000 : 18000);
   });
 }
 
@@ -14480,10 +15589,36 @@ function orderedCarouselThemes() {
   const curIdx = all.findIndex((t) => t.id === bgThemeId);
   /* Sempre dal SUCCESSIVO: non rifare subito lo stesso tema. */
   const start = curIdx < 0 ? 0 : (curIdx + 1) % all.length;
-  return all.slice(start).concat(all.slice(0, start));
+  const seq = all.slice(start).concat(all.slice(0, start));
+  /* Guardia extra: mai due temi video ballo consecutivi nella sequenza (anche se alcuni temi sono filtrati). */
+  for (let i = 0; i < seq.length - 1; i += 1) {
+    if (seq[i]?.approachVideo && seq[i + 1]?.approachVideo) {
+      const swapIdx = seq.findIndex((t, idx) => idx > i + 1 && !t?.approachVideo);
+      if (swapIdx > 0) {
+        const tmp = seq[i + 1];
+        seq[i + 1] = seq[swapIdx];
+        seq[swapIdx] = tmp;
+      }
+    }
+  }
+  /* Evita anche che il primo elemento della carrellata sia un video ballo subito dopo un video ballo corrente. */
+  const curTheme = BG_THEMES.find((t) => t.id === bgThemeId);
+  if (curTheme?.approachVideo && seq[0]?.approachVideo) {
+    const swapIdx = seq.findIndex((t, idx) => idx > 0 && !t?.approachVideo);
+    if (swapIdx > 0) {
+      const tmp = seq[0];
+      seq[0] = seq[swapIdx];
+      seq[swapIdx] = tmp;
+    }
+  }
+  return seq;
 }
 
 async function runBgAnimCarousel() {
+  if (isMonitorSettingsOpen()) {
+    scheduleBgAnimation(BG_ANIM_RETRY_MS);
+    return;
+  }
   const themes = orderedCarouselThemes();
   if (!themes.length) {
     scheduleBgAnimation(bgAnimationIntervalMs());
@@ -14495,12 +15630,12 @@ async function runBgAnimCarousel() {
   bgAnimIgnoreActivityUntil = Date.now() + 400;
 
   for (let i = 0; i < themes.length; i += 1) {
-    if (bgAnimCarouselAbort || !bgAnimationOn) break;
+    if (bgAnimCarouselAbort || !bgAnimationOn || isMonitorSettingsOpen()) break;
     const theme = themes[i];
     bgThemeId = theme.id;
     bgAnimIgnoreActivityUntil = Date.now() + 500;
-    await playSceneApproachAsync(theme);
-    if (bgAnimCarouselAbort || !bgAnimationOn) break;
+    await playSceneApproachAsync(theme, { fromAuto: true, fromCarousel: true });
+    if (bgAnimCarouselAbort || !bgAnimationOn || isMonitorSettingsOpen()) break;
     if (i < themes.length - 1) {
       if (chassis) {
         chassis.style.transition = 'none';
@@ -14532,6 +15667,7 @@ function runScheduledBgAnimation() {
     approachInFlight ||
     Boolean(radio?.classList.contains('is-scene-approaching')) ||
     Boolean(radio?.classList.contains('is-scene-arriving')) ||
+    Boolean(videoCamLoop.active && (videoCamLoop.phase === 'move' || videoCamLoop.phase === 'fast-zoom' || videoCamLoop.phase === 'hold-knob' || videoCamLoop.phase === 'hold-start')) ||
     isMonitorSettingsOpen() ||
     displayEditOn ||
     bgAnimCarouselRunning;
@@ -14540,21 +15676,12 @@ function runScheduledBgAnimation() {
     return;
   }
 
-  if (bgAnimCarouselOn) {
+  /* Animazioni ON: sempre tutta la sequenza (ballo avanti/indietro mai di fila,
+     banco falegname, soggiorno radio, i due scaffali). */
+  if (approach3dThemes().length > 0) {
     runBgAnimCarousel();
     return;
   }
-
-  const theme = currentApproach3dTheme();
-  if (!theme) return;
-  bgAnimIgnoreActivityUntil = Date.now() + 500;
-  playSceneApproach(theme, {
-    onComplete: () => {
-      if (bgAnimationOn && canRunBgAnimationIdle()) {
-        scheduleBgAnimation(bgAnimationIntervalMs());
-      }
-    }
-  });
 }
 
 function syncAnimationUi() {
@@ -14583,13 +15710,12 @@ function syncAnimationUi() {
   });
   if (hint) {
     if (!active) {
-      hint.textContent = 'Con sfondi 3D (Soggiorno / Falegname). Toccare la radio azzera il conteggio.';
-    } else if (bgAnimCarouselOn && any3d) {
-      hint.textContent = `ON + carrellata: dopo ${bgAnimationSec}s idle, tutte le scene 3D con ${bgAnimCarouselSec}s tra loro.`;
-    } else if (!has3d) {
-      hint.textContent = 'ON: scegli uno sfondo 3D, oppure attiva Carrellata.';
+      hint.textContent = 'OFF. Con ON scorrono: Ballo avanti, Scaffale noce, Falegname, Ballo indietro, Scaffale panoramico, Soggiorno radio.';
+    } else if (any3d) {
+      const gap = bgAnimCarouselOn ? bgAnimCarouselSec : 5;
+      hint.textContent = `ON: tutte le scene, ${gap}s tra una e l’altra. Un tocco resta su questo tema e riazzera l’attesa (${bgAnimationSec}s).`;
     } else {
-      hint.textContent = `ON: dopo ${bgAnimationSec}s senza toccare la radio riparte l’avvicinamento.`;
+      hint.textContent = 'ON: nessuna scena animata disponibile per questa radio.';
     }
   }
 }
@@ -15189,6 +16315,24 @@ function openMonitorSettings(on, opts = {}) {
   panel.classList.toggle('is-hidden', !on);
   btn?.classList.toggle('is-open', Boolean(on));
   if (on) {
+    /* Impostazioni aperte: nessuna animazione deve partire o continuare; su tema video resta in zoom gameplay. */
+    clearBgAnimationTimer();
+    if (bgAnimCarouselRunning || bgAnimCarouselTimer || bgAnimApproachFinish) {
+      try { abortBgAnimCarousel(); } catch (e) { /* ignore */ }
+    }
+    if (videoCamLoop.active && videoCamLoop.themeId === bgThemeId) {
+      if (videoCamLoop.mode === 'video-loop') {
+        if (videoCamLoop.p < 0.995) {
+          try { triggerVideoFastZoomToNear(); } catch (e) { /* ignore */ }
+        } else {
+          videoCamLoop.phase = 'hold-near';
+          videoCamLoop.phaseElapsed = 0;
+          videoCamLoop.phaseDuration = VIDEO_CAM_END_HOLD_MS;
+        }
+      } else if (videoCamLoop.phase === 'hold-near') {
+        videoCamLoop.phaseElapsed = 0;
+      }
+    }
     if (!preservePage) {
       settingsFocus = 0;
       settingsTrail = false;
@@ -15196,9 +16340,18 @@ function openMonitorSettings(on, opts = {}) {
     }
     paintDeviceNameLabel();
     paintSettingsFocus();
-  } else if (!preservePage) {
-    settingsTrail = false;
-    showSettingsPage('home', { instant: true });
+  } else {
+    if (!preservePage) {
+      settingsTrail = false;
+      showSettingsPage('home', { instant: true });
+    }
+    if (videoCamLoop.active && videoCamLoop.themeId === bgThemeId) {
+      videoCamLoop.lastNow = performance.now();
+      if (videoCamLoop.phase === 'hold-near' || videoCamLoop.phase === 'hold-start') {
+        videoCamLoop.phaseElapsed = 0;
+      }
+    }
+    try { syncBgAnimationSchedule({ reset: true }); } catch (e) { /* ignore */ }
   }
   try { syncDisplayEditUi(); } catch (e) { /* ignore */ }
   scheduleRemoteState();

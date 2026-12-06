@@ -8162,13 +8162,13 @@ audio {
   position: absolute;
   z-index: 5;
   pointer-events: none;
-  left: 49.898%;
-  top: 48.031%;
-  width: 2.147%;
-  height: 3.346%;
-  background: url("/img/skins/v50-lit-alarm.png?v=267") center / 100% 100% no-repeat;
+  left: 50.102%;
+  top: 48.425%;
+  width: 1.738%;
+  height: 2.559%;
+  background: url("/img/skins/v50-lit-alarm.png?v=268") center / 100% 100% no-repeat;
   opacity: 0;
-  filter: drop-shadow(0 0 1.6px rgba(255, 220, 150, 0.7));
+  filter: drop-shadow(0 0 2.2px rgba(255, 190, 90, 0.85));
 }
 .radio.skin-vintage50 .v50-alarm-lamp.is-lit {
   opacity: 1;
@@ -9357,6 +9357,117 @@ audio {
   box-shadow: none !important;
   filter: drop-shadow(0 18px 24px rgba(0, 0, 0, 0.58));
 }
+
+/* Ambiente video in loop (es. Ballo salotto): poster immediato + video muto a pieno schermo */
+.scene-video-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  overflow: hidden;
+  background-color: #14100b;
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
+  display: none;
+  will-change: transform;
+}
+.scene-video-layer.is-on {
+  display: block;
+}
+.scene-photo-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  overflow: hidden;
+  background-color: #120d08;
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
+  display: none;
+  will-change: transform;
+}
+.scene-photo-layer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 50% 42%, transparent 28%, rgba(8, 5, 3, 0.34) 74%, rgba(0, 0, 0, 0.56) 100%);
+}
+.scene-photo-layer.is-on {
+  display: block;
+}
+.radio.has-photo-zoom-bg {
+  background: transparent !important;
+  background-image: none !important;
+  z-index: 6;
+}
+.radio.has-photo-zoom-bg::before {
+  display: none !important;
+}
+.radio.has-photo-zoom-bg > .chassis {
+  z-index: 1;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.42),
+    inset 0 -10px 16px rgba(0, 0, 0, 0.55),
+    inset 4px 0 8px rgba(255, 255, 255, 0.08),
+    inset -6px 0 10px rgba(0, 0, 0, 0.5),
+    0 1px 0 #4a4a4a,
+    0 0 0 1px #070707,
+    0 0 0 7px #1a1a1a,
+    0 0 0 8px #050505,
+    0 18px 28px rgba(0, 0, 0, 0.62),
+    0 40px 60px rgba(0, 0, 0, 0.5);
+}
+.radio.has-photo-zoom-bg.skin-vintage50 > .chassis {
+  border-radius: 2.5% 2.5% 1.6% 1.6% / 4.8% 4.8% 3.0% 3.0%;
+  box-shadow:
+    0 6px 14px rgba(18, 9, 2, 0.56),
+    0 18px 34px rgba(10, 5, 1, 0.46);
+}
+.radio.has-photo-zoom-bg.skin-mini50 > .chassis {
+  box-shadow: none !important;
+  filter: drop-shadow(0 4px 8px rgba(18, 9, 2, 0.48)) !important;
+}
+.scene-video-el {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  display: block;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 220ms ease;
+  transform: translateZ(0);
+  -webkit-transform: translateZ(0);
+}
+.scene-video-el.is-ready {
+  opacity: 1;
+}
+.radio.has-video-bg {
+  background: transparent !important;
+  background-image: none !important;
+  z-index: 6;
+}
+.radio.has-video-bg::before {
+  display: none !important;
+}
+.radio.has-video-bg > .chassis {
+  z-index: 1;
+}
+.radio.is-video-approaching > .chassis {
+  will-change: transform;
+}
+/* Ombra calda di appoggio sul tavolo di legno per Vintage 50 e Classic */
+.radio.has-video-bg.skin-vintage50 > .chassis {
+  border-radius: 2.5% 2.5% 1.6% 1.6% / 4.8% 4.8% 3.0% 3.0%;
+  box-shadow:
+    0 4px 8px rgba(24, 12, 3, 0.52),
+    0 14px 26px rgba(18, 9, 2, 0.42);
+}
 /* Avvio soggiorno: nascondi la radio finché il world 3D non è all’arrivo (niente posa sbagliata sulla JPG). */
 .radio.is-boot-world-pending > .chassis,
 .radio.has-world-3d-bg.is-boot-world-pending > .chassis {
@@ -9691,9 +9802,12 @@ audio {
   /* Ombra corta da ripiano: evita l’effetto “radio sospesa” nello scaffale */
   filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.42)) !important;
 }
-.radio.is-scene-niche.skin-mini50[data-bg-theme="soggiorno-chiaro"] .chassis {
+.radio.is-scene-niche.skin-mini50[data-bg-theme="soggiorno-chiaro"] .chassis,
+.radio.is-scene-niche.skin-mini50[data-bg-theme="ballo-salotto"] .chassis,
+.radio.is-scene-niche.skin-mini50[data-bg-theme="ballo-salotto-out"] .chassis,
+.radio.has-video-bg.skin-mini50 .chassis {
   /* Ombra a contatto col piano legno (niente alone che la fa sembrare sospesa) */
-  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.34)) !important;
+  filter: drop-shadow(0 3px 6px rgba(24, 12, 3, 0.42)) !important;
 }
 
 .radio.skin-mini50 .metal,
@@ -11240,27 +11354,27 @@ audio {
     0 2px 3px rgba(0, 0, 0, 0.85);
 }
 
-/* Piedini attivi SOLO su: soggiorno-chiaro, scaffale-legno-noce, scaffale-panoramico
+/* Piedini attivi SOLO su: soggiorno-chiaro, scaffale-legno-noce, scaffale-panoramico, ballo-salotto(-out)
    (e solo per Classic 70/80 e Vintage 50 — mai Mini 50, mai 3D/animazioni, mai altri sfondi). */
-.radio:is([data-bg-theme="soggiorno-chiaro"], [data-bg-theme="scaffale-legno-noce"], [data-bg-theme="scaffale-panoramico"]):not(.skin-mini50):not(.skin-acciaio):not(.is-live-3d-face):not(.has-world-3d-bg):not(.is-scene-approaching):not(.is-fit-fullscreen) > .chassis {
+.radio:is([data-bg-theme="soggiorno-chiaro"], [data-bg-theme="scaffale-legno-noce"], [data-bg-theme="scaffale-panoramico"], [data-bg-theme="ballo-salotto"], [data-bg-theme="ballo-salotto-out"]):not(.skin-mini50):not(.skin-acciaio):not(.is-live-3d-face):not(.has-world-3d-bg):not(.is-fit-fullscreen):is(:not(.is-scene-approaching), .is-video-approaching) > .chassis {
   overflow: visible;
 }
-.radio:is([data-bg-theme="soggiorno-chiaro"], [data-bg-theme="scaffale-legno-noce"], [data-bg-theme="scaffale-panoramico"]):not(.skin-mini50):not(.skin-acciaio):not(.is-live-3d-face):not(.has-world-3d-bg):not(.is-scene-approaching):not(.is-fit-fullscreen) > .chassis > .chassis-foot {
+.radio:is([data-bg-theme="soggiorno-chiaro"], [data-bg-theme="scaffale-legno-noce"], [data-bg-theme="scaffale-panoramico"], [data-bg-theme="ballo-salotto"], [data-bg-theme="ballo-salotto-out"]):not(.skin-mini50):not(.skin-acciaio):not(.is-live-3d-face):not(.has-world-3d-bg):not(.is-fit-fullscreen):is(:not(.is-scene-approaching), .is-video-approaching) > .chassis > .chassis-foot {
   display: flex;
 }
 
-/* Classic su scaffale (legno noce / panoramico): cornice 4px + piedini larghi proporzionati */
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:is([data-bg-theme="scaffale-legno-noce"], [data-bg-theme="scaffale-panoramico"]):not(.skin-vintage50):not(.skin-mini50):not(.is-live-3d-face):not(.has-world-3d-bg):not(.is-scene-approaching) > .chassis {
+/* Classic su scaffale / tavolo (legno noce / panoramico / ballo-salotto): cornice 4px + piedini larghi proporzionati */
+:is(.radio, .is-ios .radio).is-classic-niche-uiscale:is([data-bg-theme="scaffale-legno-noce"], [data-bg-theme="scaffale-panoramico"], [data-bg-theme="ballo-salotto"], [data-bg-theme="ballo-salotto-out"]):not(.skin-vintage50):not(.skin-mini50):not(.is-live-3d-face):not(.has-world-3d-bg):is(:not(.is-scene-approaching), .is-video-approaching) > .chassis {
   overflow: visible;
 }
-:is(.radio, .is-ios .radio).is-classic-niche-uiscale:is([data-bg-theme="scaffale-legno-noce"], [data-bg-theme="scaffale-panoramico"]):not(.skin-vintage50):not(.skin-mini50):not(.is-live-3d-face):not(.has-world-3d-bg):not(.is-scene-approaching) > .chassis > .chassis-foot {
+:is(.radio, .is-ios .radio).is-classic-niche-uiscale:is([data-bg-theme="scaffale-legno-noce"], [data-bg-theme="scaffale-panoramico"], [data-bg-theme="ballo-salotto"], [data-bg-theme="ballo-salotto-out"]):not(.skin-vintage50):not(.skin-mini50):not(.is-live-3d-face):not(.has-world-3d-bg):is(:not(.is-scene-approaching), .is-video-approaching) > .chassis > .chassis-foot {
   top: calc(100% + 4px);
   width: clamp(28px, 11.8%, 104px);
   height: clamp(8px, 4.8%, 20px);
 }
 
 /* —— Vintage 50: radica noce lucido scuro + doppia ghiera ottone dorato satinato —— */
-.radio.skin-vintage50:is([data-bg-theme="soggiorno-chiaro"], [data-bg-theme="scaffale-legno-noce"], [data-bg-theme="scaffale-panoramico"]):not(.skin-acciaio):not(.is-live-3d-face):not(.has-world-3d-bg):not(.is-scene-approaching) > .chassis > .chassis-foot {
+.radio.skin-vintage50:is([data-bg-theme="soggiorno-chiaro"], [data-bg-theme="scaffale-legno-noce"], [data-bg-theme="scaffale-panoramico"], [data-bg-theme="ballo-salotto"], [data-bg-theme="ballo-salotto-out"]):not(.skin-acciaio):not(.is-live-3d-face):not(.has-world-3d-bg):is(:not(.is-scene-approaching), .is-video-approaching) > .chassis > .chassis-foot {
   top: calc(100% - 1px);
   width: clamp(30px, 11.4%, 118px);
   height: clamp(9px, 4.8%, 24px);

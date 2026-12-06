@@ -1,12 +1,12 @@
 /* MyTuner — PWA + guardian standby (presenza Connect di backup, non sostituisce la pagina) */
-const CACHE = 'mytuner-fs-v563';
+const CACHE = 'mytuner-fs-v579';
 const ASSETS = [
   '/',
   '/index.html',
   '/css/radio.css',
-  '/css/radio.css?v=563',
+  '/css/radio.css?v=579',
   '/js/main.js',
-  '/js/main.js?v=563',
+  '/js/main.js?v=579',
   '/audio/casio-beep.mp3',
   '/audio/alarm-casio.mp3',
   '/audio/alarm-leggera-musicale.mp3',
@@ -49,6 +49,7 @@ const ASSETS = [
   '/img/skins/classic-7080-thumb.jpg',
   '/img/skins/mini50-thumb.jpg',
   '/js/native-bridge.js',
+  '/js/native-bridge.js?v=579',
   '/js/vendor/hls.min.js',
   '/fonts/DSEG7Classic-Bold.woff2',
   '/fonts/DSEG7Classic-Bold.woff',
@@ -69,6 +70,8 @@ const ASSETS = [
   '/img/bg/laccata-grigia.png',
   '/img/bg/acciaio-incassato.png',
   '/img/bg/soggiorno-chiaro.jpg',
+  '/img/bg/ballo-salotto-thumb.jpg',
+  '/img/bg/ballo-salotto-poster.jpg',
   '/img/bg/banco-falegname-lontano.jpg',
   '/img/bg/banco-falegname-vuoto.jpg',
   '/img/bg/banco-falegname-hq.jpg',
@@ -106,6 +109,8 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/stream')) return;
+  /* Video MP4 / Range: lascia gestire direttamente al browser (206 Partial Content su iOS/Android) */
+  if (/\.(mp4|webm|m4v|mov)$/i.test(url.pathname) || req.headers.has('range')) return;
 
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);

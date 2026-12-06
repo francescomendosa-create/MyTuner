@@ -39,6 +39,11 @@ public class NativeCastPlugin extends Plugin {
     private boolean listening = false;
     private boolean scanning = false;
     private final Handler main = new Handler(Looper.getMainLooper());
+    private MediaInfo queuedLoad;
+    private boolean loadBusy = false;
+    private int inFlightGen = 0;
+    private int loadGen = 0;
+    private volatile boolean userPaused = false;
 
     @Override
     public void load() {
@@ -374,10 +379,8 @@ public class NativeCastPlugin extends Plugin {
                     .setContentType(mime)
                     .setMetadata(meta)
                     .build();
-                client.load(new MediaLoadRequestData.Builder()
-                    .setMediaInfo(info)
-                    .setAutoplay(true)
-                    .build());
+                userPaused = false;
+                enqueueCastLoad(client, info);
                 JSObject ret = new JSObject();
                 ret.put("ok", true);
                 ret.put("url", url);
@@ -385,6 +388,83 @@ public class NativeCastPlugin extends Plugin {
                 call.resolve(ret);
             } catch (Exception e) {
                 call.reject("Load Cast: " + e.getMessage());
+            }
+        });
+    }
+
+    /** Una sola load alla volta: l’ultima stazione scelta parte, le intermedie non restano in coda. */
+    private void enqueueCastLoad(RemoteMediaClient client, MediaInfo info) {
+        if (client == null || info == null) return;
+        queuedLoad = info;
+        drainCastLoad(client);
+    }
+
+    private void drainCastLoad(RemoteMediaClient client) {
+        if (loadBusy || queuedLoad == null || client == null) return;
+        final MediaInfo info = queuedLoad;
+        queuedLoad = null;
+        loadBusy = true;
+        final int gen = ++loadGen;
+        inFlightGen = gen;
+        client.load(new MediaLoadRequestData.Builder()
+            .setMediaInfo(info)
+            .setAutoplay(true)
+            .build())
+            .setResultCallback(result -> main.post(() -> finishCastLoad(client, gen)));
+        main.postDelayed(() -> finishCastLoad(client, gen), 2500);
+    }
+
+    private void finishCastLoad(RemoteMediaClient client, int gen) {
+        if (!loadBusy || inFlightGen != gen) return;
+        inFlightGen = 0;
+        loadBusy = false;
+        if (queuedLoad == null && !userPaused) {
+            try {
+                if (client != null && client.hasMediaSession() && !client.isPlaying()) client.play();
+            } catch (Exception ignored) { }
+        }
+        drainCastLoad(client);
+    }
+
+    private RemoteMediaClient currentClient() {
+        try {
+            CastContext ctx = ensureCastContext();
+            CastSession session = ctx != null ? ctx.getSessionManager().getCurrentCastSession() : null;
+            if (session == null || !session.isConnected()) return null;
+            return session.getRemoteMediaClient();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    @PluginMethod
+    public void pause(PluginCall call) {
+        userPaused = true;
+        main.post(() -> {
+            try {
+                RemoteMediaClient client = currentClient();
+                if (client != null) client.pause();
+                JSObject ret = new JSObject();
+                ret.put("ok", true);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject(e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void play(PluginCall call) {
+        userPaused = false;
+        main.post(() -> {
+            try {
+                RemoteMediaClient client = currentClient();
+                if (client != null) client.play();
+                JSObject ret = new JSObject();
+                ret.put("ok", true);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject(e.getMessage());
             }
         });
     }

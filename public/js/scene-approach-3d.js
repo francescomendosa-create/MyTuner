@@ -445,6 +445,10 @@ export function playApproach3D(opts = {}) {
   let startTime = 0;
   let endTimer = 0;
   let arriveFired = false;
+  let lastT = 0;
+  let pausedAt = 0;
+  let fastZoom = null; /* { fromT, startAt, durMs, gentle } */
+  let pendingFastZoom = null;
   let modelRootRef = null;
   /* Posa assoluta mondo (abs:1): la radio resta inchiodata lì, muove solo la camera. */
   const livePose = {
@@ -3126,12 +3130,33 @@ export function playApproach3D(opts = {}) {
 
   function tick(now) {
     if (disposed) return;
-    if (!startTime) startTime = now;
-    const elapsed = now - startTime;
-    /* Soggiorno: resta ferma un attimo, poi parte il movimento. */
-    const t = elapsed < worldHoldMs
-      ? 0
-      : Math.min(1, (elapsed - worldHoldMs) / dollyMs);
+    if (pausedAt) {
+      raf = window.requestAnimationFrame(tick);
+      return;
+    }
+    if (!startTime) {
+      startTime = now;
+      if (pendingFastZoom && !fastZoom) {
+        const opts = pendingFastZoom;
+        pendingFastZoom = null;
+        const maxMs = Number(opts.maxMs) || 1050;
+        const minMs = Number(opts.minMs) || 380;
+        fastZoom = { fromT: 0, startAt: now, durMs: Math.max(minMs, maxMs), gentle: Boolean(opts.gentle) };
+      }
+    }
+    let t;
+    if (fastZoom) {
+      const u = fastZoom.durMs > 0 ? Math.min(1, Math.max(0, (now - fastZoom.startAt) / fastZoom.durMs)) : 1;
+      const ease = 1 - Math.pow(1 - u, 3);
+      t = fastZoom.fromT + (1 - fastZoom.fromT) * ease;
+    } else {
+      const elapsed = now - startTime;
+      /* Soggiorno: resta ferma un attimo, poi parte il movimento. */
+      t = elapsed < worldHoldMs
+        ? 0
+        : Math.min(1, (elapsed - worldHoldMs) / dollyMs);
+    }
+    lastT = t;
     try {
       applyCameraAt(t);
     } catch (e) {
@@ -3904,6 +3929,53 @@ export function playApproach3D(opts = {}) {
     stop: () => cleanup(),
     setT: applyCameraAt,
     setFace: applyGameplayFace,
+    setPaused(on) {
+      if (disposed || parkedAsBg || arriveFired) return;
+      if (on) {
+        if (!pausedAt) pausedAt = performance.now();
+      } else if (pausedAt) {
+        const delta = Math.max(0, performance.now() - pausedAt);
+        pausedAt = 0;
+        if (startTime) startTime += delta;
+        if (fastZoom) fastZoom.startAt += delta;
+      }
+    },
+    /* Zoom affrettato fluido fino all'arrivo (click fuori: più rapido; regolatori volume/tuning: al rilascio). */
+    accelerate(opts = {}) {
+      if (disposed || parkedAsBg || arriveFired || editPose) return false;
+      const wantGentle = Boolean(opts.gentle);
+      if (fastZoom) {
+        /* Se era in zoom dolce (da manopola) e ora si clicca fuori, accelera di più; altrimenti lascia finire. */
+        if (fastZoom.gentle && !wantGentle) {
+          const curT = Math.max(0, Math.min(1, lastT));
+          const dist = Math.max(0.05, 1 - curT);
+          const maxMs = Number(opts.maxMs) || 1050;
+          const minMs = Number(opts.minMs) || 380;
+          fastZoom = {
+            fromT: curT,
+            startAt: performance.now(),
+            durMs: Math.max(minMs, Math.round(maxMs * Math.pow(dist, 0.72))),
+            gentle: false
+          };
+        }
+        return true;
+      }
+      if (!startTime) {
+        pendingFastZoom = opts;
+        return true;
+      }
+      const curT = Math.max(0, Math.min(1, lastT));
+      const dist = Math.max(0.05, 1 - curT);
+      const maxMs = Number(opts.maxMs) || (wantGentle ? 2100 : 1050);
+      const minMs = Number(opts.minMs) || (wantGentle ? 900 : 380);
+      fastZoom = {
+        fromT: curT,
+        startAt: performance.now(),
+        durMs: Math.max(minMs, Math.round(maxMs * Math.pow(dist, 0.72))),
+        gentle: wantGentle
+      };
+      return true;
+    },
     getPose,
     getFaceScreenRect,
     getFaceScreenQuad,
@@ -3916,9 +3988,12 @@ export function playApproach3D(opts = {}) {
       cleanFaceRect = null;
       try {
         calibrateCameraEndpoints();
-        if (startTime) {
+        if (fastZoom) {
+          applyCameraAt(lastT);
+        } else if (startTime) {
           const elapsed = Math.max(0, performance.now() - startTime);
           const t = elapsed < worldHoldMs ? 0 : Math.min(1, (elapsed - worldHoldMs) / dollyMs);
+          lastT = t;
           applyCameraAt(t);
         } else {
           applyCameraAt(0);
