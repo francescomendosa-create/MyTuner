@@ -963,6 +963,187 @@ body.is-station-browser .stage {
     inset 0 -10px 18px rgba(0,0,0,0.28);
 }
 
+/* Classic 70/80: metallo scuro spazzolato (default) */
+.stage.skin-classic {
+  background:
+    radial-gradient(ellipse at 50% 8%, #2a2a2a 0%, #121212 52%, #050505 100%);
+}
+.remote.skin-classic .chassis {
+  background-color: #1a1a1a;
+  background-image:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255,255,255,0.07) 0px,
+      rgba(255,255,255,0.07) 1px,
+      transparent 1px,
+      transparent 2px,
+      rgba(0,0,0,0.1) 2px,
+      rgba(0,0,0,0.1) 3px,
+      transparent 3px,
+      transparent 5px
+    ),
+    linear-gradient(180deg, #424242 0%, #2a2a2a 16%, #181818 52%, #222222 100%);
+}
+
+/* Vintage 50: legno noce caldo */
+.stage.skin-vintage50 {
+  background:
+    radial-gradient(ellipse at 50% 10%, #4a3424 0%, #24180f 48%, #120c08 100%);
+}
+.remote.skin-vintage50 .chassis {
+  background-color: #3a2818;
+  background-image:
+    repeating-linear-gradient(
+      92deg,
+      rgba(255,220,160,0.07) 0px,
+      rgba(255,220,160,0.07) 1px,
+      transparent 1px,
+      transparent 3px,
+      rgba(40,20,8,0.18) 3px,
+      rgba(40,20,8,0.18) 4px,
+      transparent 4px,
+      transparent 7px
+    ),
+    linear-gradient(180deg, #6a4a32 0%, #4e3420 18%, #3a2414 48%, #2a1a10 78%, #1e140c 100%);
+  box-shadow:
+    0 0 0 1px #1a1008,
+    0 0 0 3px #4a3424,
+    0 0 0 5px #2a1c12,
+    0 0 0 8px #3a2818,
+    0 0 0 10px #181008,
+    0 26px 48px rgba(0,0,0,0.72),
+    inset 0 1px 0 rgba(255,220,170,0.22),
+    inset 0 -22px 34px rgba(0,0,0,0.4);
+}
+.remote.skin-vintage50 .grain { opacity: 0.32; mix-blend-mode: multiply; }
+.remote.skin-vintage50 .bevel {
+  background:
+    linear-gradient(90deg, rgba(0,0,0,0.45), transparent 16%, transparent 84%, rgba(0,0,0,0.48)),
+    radial-gradient(120% 34% at 50% -6%, rgba(255,210,150,0.16), transparent 55%);
+}
+.remote.skin-vintage50 .frame {
+  box-shadow:
+    inset 0 0 0 1px rgba(255,210,150,0.1),
+    inset 0 0 0 3px rgba(0,0,0,0.4),
+    inset 10px 0 18px rgba(0,0,0,0.28),
+    inset -10px 0 18px rgba(0,0,0,0.28),
+    inset 0 8px 14px rgba(255,210,150,0.05),
+    inset 0 -10px 18px rgba(0,0,0,0.35);
+}
+.remote.skin-vintage50 {
+  --gold: #d4b06a;
+  --gold-hi: #f3e0b0;
+  --gold-mid: #c4984a;
+  --gold-lo: #7a5528;
+}
+
+/* Mini 50: plastica crema / beige */
+.stage.skin-mini50 {
+  background:
+    radial-gradient(ellipse at 50% 10%, #6a6258 0%, #353028 48%, #1a1712 100%);
+}
+.remote.skin-mini50 .chassis {
+  background-color: #5a5248;
+  background-image:
+    repeating-linear-gradient(
+      0deg,
+      rgba(255,255,255,0.05) 0px,
+      rgba(255,255,255,0.05) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    linear-gradient(180deg, #8a8276 0%, #6e665c 16%, #564e44 48%, #443c34 78%, #322c26 100%);
+  box-shadow:
+    0 0 0 1px #221e18,
+    0 0 0 3px #5a5248,
+    0 0 0 5px #3a342c,
+    0 0 0 8px #4a443c,
+    0 0 0 10px #2a2620,
+    0 26px 48px rgba(0,0,0,0.68),
+    inset 0 1px 0 rgba(255,245,220,0.28),
+    inset 0 -22px 34px rgba(0,0,0,0.35);
+}
+.remote.skin-mini50 .grain { opacity: 0.18; }
+.remote.skin-mini50 .bevel {
+  background:
+    linear-gradient(90deg, rgba(0,0,0,0.32), transparent 16%, transparent 84%, rgba(0,0,0,0.34)),
+    radial-gradient(120% 34% at 50% -6%, rgba(255,245,220,0.2), transparent 55%);
+}
+.remote.skin-mini50 .frame {
+  box-shadow:
+    inset 0 0 0 1px rgba(255,245,220,0.12),
+    inset 0 0 0 3px rgba(0,0,0,0.3),
+    inset 10px 0 18px rgba(0,0,0,0.2),
+    inset -10px 0 18px rgba(0,0,0,0.2),
+    inset 0 8px 14px rgba(255,245,220,0.06),
+    inset 0 -10px 18px rgba(0,0,0,0.28);
+}
+.remote.skin-mini50 {
+  --gold: #c9a86a;
+  --gold-hi: #f0e0b8;
+  --gold-mid: #b8924e;
+  --gold-lo: #6e5528;
+}
+
+/*
+  Tint orario solo su sfondo chassis (grain/bevel/frame restano sotto).
+  Niente filter sul .remote intero: altrimenti tinta anche i tasti.
+*/
+.remote.tod-dawn .chassis {
+  box-shadow:
+    0 0 0 1px rgba(0,0,0,0.9),
+    0 0 0 3px rgba(90,90,100,0.55),
+    0 0 0 5px rgba(20,20,24,0.9),
+    0 0 0 8px rgba(70,70,78,0.45),
+    0 0 0 10px rgba(10,10,12,0.95),
+    0 26px 48px rgba(0,0,0,0.72),
+    inset 0 1px 0 rgba(220,230,255,0.28),
+    inset 0 -22px 34px rgba(0,0,0,0.4);
+}
+.remote.tod-dawn .bevel {
+  background:
+    linear-gradient(90deg, rgba(0,0,0,0.42), transparent 16%, transparent 84%, rgba(0,0,0,0.44)),
+    radial-gradient(120% 34% at 50% -6%, rgba(210,220,255,0.2), transparent 55%);
+}
+.remote.tod-day .bevel {
+  background:
+    linear-gradient(90deg, rgba(0,0,0,0.38), transparent 16%, transparent 84%, rgba(0,0,0,0.4)),
+    radial-gradient(120% 34% at 50% -6%, rgba(255,255,255,0.24), transparent 55%);
+}
+.remote.tod-dusk .chassis {
+  box-shadow:
+    0 0 0 1px rgba(20,10,4,0.95),
+    0 0 0 3px rgba(120,70,30,0.45),
+    0 0 0 5px rgba(30,16,8,0.9),
+    0 0 0 8px rgba(90,50,22,0.4),
+    0 0 0 10px rgba(12,6,2,0.95),
+    0 26px 48px rgba(0,0,0,0.75),
+    inset 0 1px 0 rgba(255,200,140,0.26),
+    inset 0 -22px 34px rgba(0,0,0,0.42);
+}
+.remote.tod-dusk .bevel {
+  background:
+    linear-gradient(90deg, rgba(0,0,0,0.45), transparent 16%, transparent 84%, rgba(0,0,0,0.48)),
+    radial-gradient(120% 34% at 50% -6%, rgba(255,170,90,0.22), transparent 55%);
+}
+.remote.tod-night .chassis {
+  box-shadow:
+    0 0 0 1px #000,
+    0 0 0 3px #2a2e36,
+    0 0 0 5px #0c0e12,
+    0 0 0 8px #1c2028,
+    0 0 0 10px #06080c,
+    0 26px 48px rgba(0,0,0,0.82),
+    inset 0 1px 0 rgba(160,180,220,0.14),
+    inset 0 -22px 34px rgba(0,0,0,0.5);
+}
+.remote.tod-night .bevel {
+  background:
+    linear-gradient(90deg, rgba(0,0,0,0.55), transparent 16%, transparent 84%, rgba(0,0,0,0.58)),
+    radial-gradient(120% 34% at 50% -6%, rgba(140,160,210,0.12), transparent 55%);
+}
+.remote.tod-night .grain { opacity: 0.18; }
+
 .lab {
   display: block;
   font-family: var(--serif);

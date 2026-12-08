@@ -37,7 +37,7 @@ const VIDEO_BY_NAME = [
 
 const VIDEO_ZOO = 'https://live02-col.msr.cdn.mediaset.net/live/ch-r1/r1-clr.isml/index.m3u8';
 /* rock '70/'80: \d{2} altrimenti \b dopo una cifra fallisce su "70" */
-const VIDEO_SPINOFF_RE = /\b(classic|ballads?|hits?|hip\s*hop|r'?n'?b|rock\s*'?\d{2}|love\s*songs?|buddha|dance|italia\s*\d|relax|next|napoli|originals|funky|disco|miami|rap|anni\s*\d|sanremo|trend|history|latina|groove|news|best)\b|\brmc\s+(?!radio\b)|\bradio\s*monte\s*carlo\s+(?!fm\b)\S|105\s*[-–]\s*(?!zoo)/i;
+const VIDEO_SPINOFF_RE = /\b(classic|ballads?|hits?|hip\s*hop|r'?n'?b|rock\s*'?\d{2}|love\s*songs?|buddha|dance|italia\s*\d|relax|next|napoli|originals|funky|disco|miami|rap|anni\s*\d|sanremo|trend|history|latina|groove|news|best|music\s*star|rockstar)\b|\brmc\s+(?!radio\b)|\bradio\s*monte\s*carlo\s+(?!fm\b)\S|105\s*[-–]\s*(?!zoo)/i;
 
 function videoForStation(name) {
   const n = String(name || '').replace(/\s+/g, ' ').trim();
@@ -67,7 +67,10 @@ const AUDIO_BY_NAME = [
   { re: /^radio\s*marte$/i, url: 'https://stream1.xdevel.com/audio0s975753-313/stream/icecast.audio' },
   { re: /^fm\s*italia$/i, url: 'https://stream5.xdevel.com/audio1s975817-360/stream/icecast.audio' },
   { re: /^(rsc|r\.?\s*s\.?\s*c\.?)(\s*[-–]\s*)?(radio\s*)?studio\s*centrale$/i, url: 'https://stream.studiocentrale.it/radio/8020/radio.mp3' },
-  { re: /^radio\s*studio\s*centrale$/i, url: 'https://stream.studiocentrale.it/radio/8020/radio.mp3' }
+  { re: /^radio\s*studio\s*centrale$/i, url: 'https://stream.studiocentrale.it/radio/8020/radio.mp3' },
+  { re: /^radio\s*etna\s*espresso\b/i, url: 'https://stream5.xdevel.com/audio0s976557-1317/stream/icecast.audio' },
+  { re: /^radio\s*maria\b/i, url: 'http://dreamsiteradiocp.com:8092/;' },
+  { re: /^radio\s*margherita\b/i, url: 'https://streaming.radiomargherita.com/stream/radiomargherita' }
 ];
 
 function audioForStation(name) {
@@ -108,7 +111,10 @@ const ZONE_FREQ_ROWS = {
     { re: /^radio\s*marte$/i, freq: 93.6 },
     { re: /^fm\s*italia$/i, freq: 101.1 },
     { re: /^(rsc|r\.?\s*s\.?\s*c\.?)(\s*[-–]\s*)?(radio\s*)?studio\s*centrale$/i, freq: 104.3 },
-    { re: /^radio\s*studio\s*centrale$/i, freq: 104.3 }
+    { re: /^radio\s*studio\s*centrale$/i, freq: 104.3 },
+    { re: /^radio\s*etna\s*espresso\b/i, freq: 105.7 },
+    { re: /^radio\s*maria\b/i, freq: 106.9 },
+    { re: /^radio\s*margherita\b/i, freq: 107.8 }
   ],
   milano: [
     { re: /^(radio\s*)?105(\s+network)?$/i, freq: 98.1 },
@@ -124,7 +130,9 @@ const ZONE_FREQ_ROWS = {
     { re: /^rds(\s*100%?\s*grandi\s*successi)?(\s+social(\s+tv)?)?$|^rds\s*[-–]\s*radio\s*dimensione\s*suono$/i, freq: 94.4 },
     { re: /^radio\s*italia(\s+solo\s+musica\s+italiana)?$/i, freq: 106.5 },
     { re: /^radio\s*kiss\s*kiss$/i, freq: 97.6 },
-    { re: /^radio\s*ibiza$/i, freq: 95.5 }
+    { re: /^radio\s*ibiza$/i, freq: 95.5 },
+    { re: /^radio\s*maria\b/i, freq: 107.2 },
+    { re: /^radio\s*margherita\b/i, freq: 107.9 }
   ]
 };
 
@@ -153,6 +161,24 @@ const RADIO_RSC = {
   bitrate: 192,
   codec: 'MP3'
 };
+const RADIO_ETNA_ESPRESSO = {
+  name: 'Radio Etna Espresso',
+  url: 'https://stream5.xdevel.com/audio0s976557-1317/stream/icecast.audio',
+  bitrate: 128,
+  codec: 'MP3'
+};
+const RADIO_MARIA = {
+  name: 'Radio Maria',
+  url: 'http://dreamsiteradiocp.com:8092/;',
+  bitrate: 128,
+  codec: 'MP3'
+};
+const RADIO_MARGHERITA = {
+  name: 'Radio Margherita',
+  url: 'https://streaming.radiomargherita.com/stream/radiomargherita',
+  bitrate: 320,
+  codec: 'MP3'
+};
 
 function readSavedZone() {
   try {
@@ -178,11 +204,20 @@ function brandFreq(name) {
   return null;
 }
 
+function isDialSpinoff(name) {
+  const n = String(name || '').replace(/\s+/g, ' ').trim();
+  if (!n) return true;
+  return VIDEO_SPINOFF_RE.test(n);
+}
+
 function applyBrandFreqs(list) {
-  return list.map((s) => {
-    const f = brandFreq(s.name);
-    return f != null ? { ...s, freq: f } : s;
-  }).sort((a, b) => a.freq - b.freq);
+  return (list || [])
+    .filter((s) => !isDialSpinoff(s?.name))
+    .map((s) => {
+      const f = brandFreq(s.name);
+      return f != null ? { ...s, freq: f } : s;
+    })
+    .sort((a, b) => a.freq - b.freq);
 }
 
 function ensureNamedStation(list, station, re) {
@@ -195,6 +230,9 @@ function ensureLocalStations(list) {
   let next = ensureNamedStation(list, RADIO_MARTE, /^radio\s*marte$/i);
   next = ensureNamedStation(next, FM_ITALIA, /^fm\s*italia$/i);
   next = ensureNamedStation(next, RADIO_RSC, /studio\s*centrale|^rsc\b/i);
+  next = ensureNamedStation(next, RADIO_ETNA_ESPRESSO, /^radio\s*etna\s*espresso\b/i);
+  next = ensureNamedStation(next, RADIO_MARIA, /^radio\s*maria\b/i);
+  next = ensureNamedStation(next, RADIO_MARGHERITA, /^radio\s*margherita\b/i);
   return next;
 }
 
@@ -491,7 +529,10 @@ const FALLBACK = {
     { name: 'Radio Zeta', url: 'https://streamingv2.shoutcast.com/radio-zeta' },
     { ...RADIO_MARTE },
     { ...FM_ITALIA },
-    { ...RADIO_RSC }
+    { ...RADIO_RSC },
+    { ...RADIO_ETNA_ESPRESSO },
+    { ...RADIO_MARIA },
+    { ...RADIO_MARGHERITA }
   ].map(withVideo))),
   am: [
     { name: 'Rai Radio 1', url: 'http://icestreaming.rai.it/1.mp3', freq: 810 },

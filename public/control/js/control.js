@@ -303,22 +303,26 @@ function paintDualLab(root, active) {
   });
 }
 
-function applyRemoteSkin(skin) {
+function applyRemoteSkin(skin, dayPhase) {
   const remote = document.getElementById('remotePanel');
   const stage = document.getElementById('app');
   if (!remote) return;
   [...remote.classList].forEach((cls) => {
-    if (cls.startsWith('skin-')) remote.classList.remove(cls);
+    if (cls.startsWith('skin-') || cls.startsWith('tod-')) remote.classList.remove(cls);
   });
   if (stage) {
     [...stage.classList].forEach((cls) => {
-      if (cls.startsWith('skin-')) stage.classList.remove(cls);
+      if (cls.startsWith('skin-') || cls.startsWith('tod-')) stage.classList.remove(cls);
     });
   }
-  const id = String(skin || '').trim();
-  if (!id) return;
+  const id = String(skin || 'classic').trim() || 'classic';
   remote.classList.add(`skin-${id}`);
   stage?.classList.add(`skin-${id}`);
+  const tod = String(dayPhase || '').trim();
+  if (tod === 'dawn' || tod === 'day' || tod === 'dusk' || tod === 'night') {
+    remote.classList.add(`tod-${tod}`);
+    stage?.classList.add(`tod-${tod}`);
+  }
 }
 
 function paintState(st) {
@@ -331,7 +335,7 @@ function paintState(st) {
   const settingsOpen = Boolean(st.settingsOpen);
   const alarming = Boolean(st.alarmRinging);
   const zoom = String(st.panelZoom || '');
-  applyRemoteSkin(st.skin);
+  applyRemoteSkin(st.skin, st.dayPhase);
   btnPower?.classList.toggle('is-on', powered);
   btnPower?.classList.toggle('is-off', !powered);
   btnPause?.classList.toggle('is-alarm', alarming);

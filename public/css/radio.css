@@ -3211,7 +3211,7 @@ button {
 /* Unico ago allungato: attraversa scala FM + AM (stesso offset della colonna tag) */
 .needle-rail {
   position: absolute;
-  left: calc(clamp(28px, 3.2vw, 42px) + clamp(4px, 0.6vw, 10px));
+  left: calc(clamp(28px, 3.2vw, 42px) + clamp(2px, 0.3vw, 5px));
   right: 0;
   top: 0;
   bottom: 0;
@@ -4344,7 +4344,7 @@ button {
   /* Ola solo dopo 3s (classe is-ola-ready da JS) */
   animation: specPauseColorFlow 6.8s linear infinite;
 }
-.spec-pause.is-ola-ready:not(.is-rolling) .spec-pause-ch-glyph {
+.spec-pause.is-ola-ready .spec-pause-ch-glyph {
   animation:
     specPauseOla 3.6s linear infinite,
     specPauseColorFlow 6.8s linear infinite;
@@ -4389,16 +4389,10 @@ button {
   opacity: 0.78;
   animation: none;
 }
-.spec-pause.is-ola-ready:not(.is-rolling) .spec-pause-ch-ground {
+.spec-pause.is-ola-ready .spec-pause-ch-ground {
   animation: specPauseShadowFade 3.6s linear infinite;
 }
-/* Ombra non segue il rotolamento: sparisce e riappare solo a lettere in riga */
-.spec-pause.is-rolling .spec-pause-ch-ground {
-  opacity: 0 !important;
-  animation: none !important;
-  transition: opacity 0.15s ease;
-}
-.spec-pause:not(.is-rolling) .spec-pause-ch-ground {
+.spec-pause-ch-ground {
   transition: opacity 0.4s ease;
 }
 .spec-pause-ch[data-i="0"] {
@@ -4407,7 +4401,7 @@ button {
 .spec-pause-ch[data-i="0"] .spec-pause-ch-glyph {
   animation-delay: 0ms;
 }
-.spec-pause.is-ola-ready:not(.is-rolling) .spec-pause-ch[data-i="0"] .spec-pause-ch-glyph {
+.spec-pause.is-ola-ready .spec-pause-ch[data-i="0"] .spec-pause-ch-glyph {
   animation-delay: 0ms, 0ms;
 }
 .spec-pause-ch[data-i="0"] .spec-pause-ch-ground {
@@ -4420,7 +4414,7 @@ button {
 .spec-pause-ch[data-i="1"] .spec-pause-ch-glyph {
   animation-delay: 0ms;
 }
-.spec-pause.is-ola-ready:not(.is-rolling) .spec-pause-ch[data-i="1"] .spec-pause-ch-glyph {
+.spec-pause.is-ola-ready .spec-pause-ch[data-i="1"] .spec-pause-ch-glyph {
   animation-delay: 180ms, 0ms;
 }
 .spec-pause-ch[data-i="1"] .spec-pause-ch-ground {
@@ -4433,7 +4427,7 @@ button {
 .spec-pause-ch[data-i="2"] .spec-pause-ch-glyph {
   animation-delay: 0ms;
 }
-.spec-pause.is-ola-ready:not(.is-rolling) .spec-pause-ch[data-i="2"] .spec-pause-ch-glyph {
+.spec-pause.is-ola-ready .spec-pause-ch[data-i="2"] .spec-pause-ch-glyph {
   animation-delay: 360ms, 0ms;
 }
 .spec-pause-ch[data-i="2"] .spec-pause-ch-ground {
@@ -4446,7 +4440,7 @@ button {
 .spec-pause-ch[data-i="3"] .spec-pause-ch-glyph {
   animation-delay: 0ms;
 }
-.spec-pause.is-ola-ready:not(.is-rolling) .spec-pause-ch[data-i="3"] .spec-pause-ch-glyph {
+.spec-pause.is-ola-ready .spec-pause-ch[data-i="3"] .spec-pause-ch-glyph {
   animation-delay: 540ms, 0ms;
 }
 .spec-pause-ch[data-i="3"] .spec-pause-ch-ground {
@@ -4459,59 +4453,11 @@ button {
 .spec-pause-ch[data-i="4"] .spec-pause-ch-glyph {
   animation-delay: 0ms;
 }
-.spec-pause.is-ola-ready:not(.is-rolling) .spec-pause-ch[data-i="4"] .spec-pause-ch-glyph {
+.spec-pause.is-ola-ready .spec-pause-ch[data-i="4"] .spec-pause-ch-glyph {
   animation-delay: 720ms, 0ms;
 }
 .spec-pause-ch[data-i="4"] .spec-pause-ch-ground {
   animation-delay: 720ms;
-}
-/* Durante il roll: clip ai bordi; guscio+ombra restano in sede */
-.spec-pause.is-rolling {
-  overflow: hidden;
-}
-/*
-  Solo il glifo rotola (ruota sul bordo basso). Tutte le lettere insieme
-  così tornano in riga; fine a multiplo di 360° = dritte.
-*/
-.spec-pause.is-rolling .spec-pause-ch-glyph {
-  transform-origin: 50% 100%;
-  animation:
-    specPauseRoll 2.8s linear both,
-    specPauseColorFlow 6.8s linear infinite !important;
-  animation-delay: 0ms, 0ms !important;
-}
-@keyframes specPauseRoll {
-  0% {
-    transform: translate3d(0, 0, 0) rotate(0deg);
-  }
-  12% {
-    transform: translate3d(-18vw, 0, 0) rotate(-180deg);
-  }
-  24% {
-    transform: translate3d(-36vw, 0, 0) rotate(-360deg);
-  }
-  36% {
-    transform: translate3d(-54vw, 0, 0) rotate(-540deg);
-  }
-  48% {
-    transform: translate3d(-72vw, 0, 0) rotate(-720deg);
-  }
-  /* wrap continuo, stesso angolo */
-  48.01% {
-    transform: translate3d(72vw, 0, 0) rotate(-720deg);
-  }
-  60% {
-    transform: translate3d(54vw, 0, 0) rotate(-900deg);
-  }
-  72% {
-    transform: translate3d(36vw, 0, 0) rotate(-1080deg);
-  }
-  84% {
-    transform: translate3d(18vw, 0, 0) rotate(-1260deg);
-  }
-  100% {
-    transform: translate3d(0, 0, 0) rotate(-1440deg);
-  }
 }
 @keyframes specPauseOla {
   0%, 36%, 100% {

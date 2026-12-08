@@ -1,4 +1,4 @@
-const APP_VERSION = 'v643';
+const APP_VERSION = 'v655';
 /* PROVA Classic 70/80: facciata gameplay live proiettata 3D sul cabinet (false = torna esatto a v446) */
 const CLASSIC_LIVE_FACE_3D = true;
 
@@ -60,19 +60,31 @@ const VIDEO_BY_NAME = [
   { re: /^rds(\s*100%?\s*grandi\s*successi)?(\s+social(\s+tv)?)?$|^rds\s*[-–]\s*radio\s*dimensione\s*suono$/i, video: 'https://stream.rdstv.radio/index.m3u8' },
   { re: /^radio\s*italia(\s+solo\s+musica\s+italiana)?$/i, video: 'https://radioitaliatv.akamaized.net/hls/live/2093117/RadioitaliaTV/master.m3u8' },
   { re: /^radio\s*kiss\s*kiss$/i, video: 'https://kk.fluid.stream/KKMulti/smil:KissKissTV.smil/playlist.m3u8' },
-  { re: /^radio\s*ibiza$/i, video: 'https://5929b138b139d.streamlock.net/RadioIbizaTV/livestream/playlist.m3u8' }
+  { re: /^radio\s*ibiza$/i, video: 'https://5929b138b139d.streamlock.net/RadioIbizaTV/livestream/playlist.m3u8' },
+  /* Visual Radio RaiPlay (stessa stazione / stessa MHz del flusso audio) */
+  { re: /^rai\s*radio\s*2$/i, video: 'https://mediapolis.rai.it/relinker/relinkerServlet.htm?cont=5674080&output=16' }
 ];
 
 const VIDEO_ZOO = 'https://live02-col.msr.cdn.mediaset.net/live/ch-r1/r1-clr.isml/index.m3u8';
 /* rock '70/'80: \d{2} altrimenti \b dopo una cifra fallisce su "70" */
-const VIDEO_SPINOFF_RE = /\b(classic|ballads?|hits?|hip\s*hop|r'?n'?b|rock\s*'?\d{2}|love\s*songs?|buddha|dance|italia\s*\d|relax|next|napoli|originals|funky|disco|miami|rap|anni\s*\d|sanremo|trend|history|latina|groove|news|best)\b|\brmc\s+(?!radio\b)|\bradio\s*monte\s*carlo\s+(?!fm\b)\S|105\s*[-–]\s*(?!zoo)/i;
+/* Music Star / Rockstar = canali tematici a loop (non FM reali) */
+const VIDEO_SPINOFF_RE = /\b(classic|ballads?|hits?|hip\s*hop|r'?n'?b|rock\s*'?\d{2}|love\s*songs?|buddha|dance|italia\s*\d|relax|next|napoli|originals|funky|disco|miami|rap|anni\s*\d|sanremo|trend|history|latina|groove|news|best|music\s*star|rockstar)\b|\brmc\s+(?!radio\b)|\bradio\s*monte\s*carlo\s+(?!fm\b)\S|105\s*[-–]\s*(?!zoo)/i;
+/* Emittenti locali vere che contengono una parola “spin-off” (es. FM Classic) */
+const DIAL_KEEP_RE = /^fm\s*classic$/i;
+
+function isSpinoffName(name) {
+  const n = String(name || '').replace(/\s+/g, ' ').trim();
+  if (!n) return true;
+  if (DIAL_KEEP_RE.test(n)) return false;
+  return VIDEO_SPINOFF_RE.test(n);
+}
 
 function videoForStation(name) {
   const n = String(name || '').replace(/\s+/g, ' ').trim();
   if (!n) return '';
   /* Lo Zoo: stream dedicato (non 105 TV videoclip) */
   if (/105/i.test(n) && /zoo/i.test(n)) return VIDEO_ZOO;
-  if (VIDEO_SPINOFF_RE.test(n)) return '';
+  if (isSpinoffName(n)) return '';
   for (const row of VIDEO_BY_NAME) {
     if (row.re.test(n)) return row.video;
   }
@@ -96,12 +108,22 @@ const AUDIO_BY_NAME = [
   { re: /^radio\s*marte$/i, url: 'https://stream1.xdevel.com/audio0s975753-313/stream/icecast.audio' },
   { re: /^fm\s*italia$/i, url: 'https://stream5.xdevel.com/audio1s975817-360/stream/icecast.audio' },
   { re: /^(rsc|r\.?\s*s\.?\s*c\.?|rts)(\s*[-–]\s*)?(radio\s*)?studio\s*centrale$/i, url: 'https://stream.studiocentrale.it/radio/8020/radio.mp3' },
-  { re: /^radio\s*studio\s*centrale$/i, url: 'https://stream.studiocentrale.it/radio/8020/radio.mp3' }
+  { re: /^radio\s*studio\s*centrale$/i, url: 'https://stream.studiocentrale.it/radio/8020/radio.mp3' },
+  /* Armisa: HLS default AzuraCast — il mount MP3 Icecast resta spesso muto in WebView */
+  { re: /^radio\s*armisa\b/i, url: 'https://onair.armisa.it/hls/armisa/live.m3u8' },
+  { re: /^radio\s*etna\s*espresso\b/i, url: 'https://stream5.xdevel.com/audio0s976557-1317/stream/icecast.audio' },
+  { re: /^radio\s*margherita\b/i, url: 'https://streaming.radiomargherita.com/stream/radiomargherita' },
+  { re: /^fm\s*classic$/i, url: 'https://stream1.xdevel.com/audio0s975817-359/stream/icecast.audio' },
+  { re: /^radio\s*cuore\b/i, url: 'https://stream10.xdevel.com/audio32s975552-1839/stream/icecast.audio' },
+  { re: /^rai\s*radio\s*1$/i, url: 'http://icestreaming.rai.it/1.mp3' },
+  { re: /^rai\s*radio\s*2$/i, url: 'http://icestreaming.rai.it/2.mp3' },
+  { re: /^radio\s*sportiva$/i, url: 'https://sportiva.inmystream.it/stream/sportiva' },
+  { re: /^radio\s*radicale$/i, url: 'http://live.radioradicale.it/live.mp3' }
 ];
 
 function audioForStation(name) {
   const n = String(name || '').replace(/\s+/g, ' ').trim();
-  if (!n || VIDEO_SPINOFF_RE.test(n)) return '';
+  if (!n || isSpinoffName(n)) return '';
   if (/105/i.test(n) && /zoo/i.test(n)) return '';
   for (const row of AUDIO_BY_NAME) {
     if (row.re.test(n)) return row.url;
@@ -119,27 +141,35 @@ function withVideo(station) {
 
 /* MHz locali: Siracusa/Augusta di default; Milano se GPS/zona lo dicono */
 const ZONE_FREQ_ROWS = {
+  /* Catasto / rilevamento città: una frequenza urbana per rete, non la griglia finta */
   siracusa: [
-    { re: /^(radio\s*)?105(\s+network)?$/i, freq: 100.3 },
-    { re: /^virgin\s*radio(\s+italia)?$/i, freq: 88.8 },
-    { re: /^(r\s*101|radio\s*101)(\s*(fm|radio))?$/i, freq: 92.7 },
-    { re: /^(rmc\s+)?radio\s*monte\s*carlo(\s+fm)?$|^rmc$/i, freq: 91.8 },
-    { re: /^radio\s*deejay$/i, freq: 95.6 },
-    { re: /^(gedi\s*[-–]\s*)?radio\s*capital$/i, freq: 100.4 },
-    { re: /^m\s*2\s*o(\s+radio)?$|^m2o$/i, freq: 97.7 },
-    { re: /^rtl\s*102\.?\s*5$/i, freq: 102.7 },
-    { re: /^radio\s*freccia$/i, freq: 103.0 },
-    /* Zeta e RDS più distanti: con win 0.34 a ~0.5 MHz c’era zona morta */
-    { re: /^radio\s*zeta\b/i, freq: 101.4 },
-    { re: /^rds(\s*100%?\s*grandi\s*successi)?(\s+social(\s+tv)?)?$|^rds\s*[-–]\s*radio\s*dimensione\s*suono$/i, freq: 100.5 },
-    { re: /^radio\s*italia(\s+solo\s+musica\s+italiana)?$/i, freq: 93.5 },
-    { re: /^radio\s*kiss\s*kiss$/i, freq: 98.4 },
-    { re: /^radio\s*ibiza$/i, freq: 96.3 },
+    { re: /^(radio\s*)?105(\s+network)?$/i, freq: 88.2 },
+    { re: /^rai\s*radio\s*1$/i, freq: 89.2 },
+    { re: /^fm\s*classic$/i, freq: 90.0 },
+    { re: /^radio\s*ibiza$/i, freq: 90.7 },
+    /* Belvedere Siracusa (MF02 ufficiale) */
+    { re: /^rai\s*radio\s*2$/i, freq: 91.3 },
+    { re: /^(rmc\s+)?radio\s*monte\s*carlo(\s+fm)?$|^rmc$/i, freq: 92.0 },
+    { re: /^(r\s*101|radio\s*101)(\s*(fm|radio))?$/i, freq: 92.8 },
     { re: /^radio\s*marte$/i, freq: 93.6 },
-    /* Lontana da Zeta: prima a 101.1 rubava il lock */
-    { re: /^fm\s*italia$/i, freq: 99.5 },
-    { re: /^(rsc|r\.?\s*s\.?\s*c\.?|rts)(\s*[-–]\s*)?(radio\s*)?studio\s*centrale$/i, freq: 104.3 },
-    { re: /^radio\s*studio\s*centrale$/i, freq: 104.3 }
+    { re: /^radio\s*sportiva$/i, freq: 94.3 },
+    { re: /^fm\s*italia$/i, freq: 95.2 },
+    { re: /^radio\s*radicale$/i, freq: 95.9 },
+    { re: /^radio\s*deejay$/i, freq: 97.7 },
+    { re: /^radio\s*cuore\b/i, freq: 98.5 },
+    { re: /^radio\s*margherita\b/i, freq: 99.2 },
+    { re: /^(rsc|r\.?\s*s\.?\s*c\.?|rts)(\s*[-–]\s*)?(radio\s*)?studio\s*centrale$/i, freq: 99.5 },
+    { re: /^radio\s*studio\s*centrale$/i, freq: 99.5 },
+    { re: /^(gedi\s*[-–]\s*)?radio\s*capital$/i, freq: 100.4 },
+    { re: /^rds(\s*100%?\s*grandi\s*successi)?(\s+social(\s+tv)?)?$|^rds\s*[-–]\s*radio\s*dimensione\s*suono$/i, freq: 101.0 },
+    { re: /^radio\s*zeta\b/i, freq: 101.3 },
+    { re: /^radio\s*italia(\s+solo\s+musica\s+italiana)?$/i, freq: 101.5 },
+    { re: /^rtl\s*102\.?\s*5$/i, freq: 102.7 },
+    { re: /^virgin\s*radio(\s+italia)?$/i, freq: 103.0 },
+    { re: /^m\s*2\s*o(\s+radio)?$|^m2o$/i, freq: 104.0 },
+    { re: /^radio\s*etna\s*espresso\b/i, freq: 105.7 },
+    { re: /^radio\s*kiss\s*kiss$/i, freq: 106.0 },
+    { re: /^radio\s*freccia$/i, freq: 106.8 }
   ],
   milano: [
     { re: /^(radio\s*)?105(\s+network)?$/i, freq: 98.1 },
@@ -155,7 +185,11 @@ const ZONE_FREQ_ROWS = {
     { re: /^rds(\s*100%?\s*grandi\s*successi)?(\s+social(\s+tv)?)?$|^rds\s*[-–]\s*radio\s*dimensione\s*suono$/i, freq: 94.4 },
     { re: /^radio\s*italia(\s+solo\s+musica\s+italiana)?$/i, freq: 106.5 },
     { re: /^radio\s*kiss\s*kiss$/i, freq: 97.6 },
-    { re: /^radio\s*ibiza$/i, freq: 95.5 }
+    { re: /^radio\s*ibiza$/i, freq: 95.5 },
+    { re: /^radio\s*margherita\b/i, freq: 107.9 },
+    { re: /^rai\s*radio\s*1$/i, freq: 89.3 },
+    { re: /^radio\s*sportiva$/i, freq: 92.4 },
+    { re: /^radio\s*radicale$/i, freq: 90.7 }
   ]
 };
 
@@ -184,6 +218,61 @@ const RADIO_RSC = {
   bitrate: 192,
   codec: 'MP3'
 };
+const RADIO_ARMISA = {
+  name: 'Radio Armisa',
+  url: 'https://onair.armisa.it/hls/armisa/live.m3u8',
+  bitrate: 128,
+  codec: 'AAC'
+};
+const RADIO_ETNA_ESPRESSO = {
+  name: 'Radio Etna Espresso',
+  url: 'https://stream5.xdevel.com/audio0s976557-1317/stream/icecast.audio',
+  bitrate: 128,
+  codec: 'MP3'
+};
+const RADIO_MARGHERITA = {
+  name: 'Radio Margherita',
+  url: 'https://streaming.radiomargherita.com/stream/radiomargherita',
+  bitrate: 320,
+  codec: 'MP3'
+};
+const FM_CLASSIC = {
+  name: 'FM Classic',
+  url: 'https://stream1.xdevel.com/audio0s975817-359/stream/icecast.audio',
+  bitrate: 128,
+  codec: 'MP3'
+};
+const RADIO_CUORE = {
+  name: 'Radio Cuore',
+  url: 'https://stream10.xdevel.com/audio32s975552-1839/stream/icecast.audio',
+  bitrate: 128,
+  codec: 'MP3'
+};
+const RAI_RADIO_1 = {
+  name: 'Rai Radio 1',
+  url: 'http://icestreaming.rai.it/1.mp3',
+  bitrate: 256,
+  codec: 'MP3'
+};
+const RAI_RADIO_2 = {
+  name: 'Rai Radio 2',
+  url: 'http://icestreaming.rai.it/2.mp3',
+  video: 'https://mediapolis.rai.it/relinker/relinkerServlet.htm?cont=5674080&output=16',
+  bitrate: 256,
+  codec: 'MP3'
+};
+const RADIO_SPORTIVA = {
+  name: 'Radio Sportiva',
+  url: 'https://sportiva.inmystream.it/stream/sportiva',
+  bitrate: 36,
+  codec: 'AAC'
+};
+const RADIO_RADICALE = {
+  name: 'Radio Radicale',
+  url: 'http://live.radioradicale.it/live.mp3',
+  bitrate: 128,
+  codec: 'MP3'
+};
 
 function readSavedZone() {
   try {
@@ -201,7 +290,7 @@ function zoneFreqRows() {
 
 function brandFreq(name) {
   const n = String(name || '').replace(/\s+/g, ' ').trim();
-  if (!n || VIDEO_SPINOFF_RE.test(n)) return null;
+  if (!n || isSpinoffName(n)) return null;
   if (/105/i.test(n) && /zoo/i.test(n)) return 99.0;
   for (const row of zoneFreqRows()) {
     if (row.re.test(n)) return row.freq;
@@ -209,23 +298,46 @@ function brandFreq(name) {
   return null;
 }
 
+/* Spin-off solo digitali (es. RDS Relax): non vanno sul dial FM */
+function isDialSpinoff(name) {
+  return isSpinoffName(name);
+}
+
 function applyBrandFreqs(list) {
-  return list.map((s) => {
-    const f = brandFreq(s.name);
-    return f != null ? { ...s, freq: f } : s;
-  }).sort((a, b) => a.freq - b.freq);
+  return (list || [])
+    .filter((s) => !isDialSpinoff(s?.name))
+    .map((s) => {
+      const f = brandFreq(s.name);
+      return f != null ? { ...s, freq: f } : null;
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.freq - b.freq);
 }
 
 function ensureNamedStation(list, station, re) {
-  const has = (list || []).some((s) => re.test(String(s.name || '').replace(/\s+/g, ' ').trim()));
-  if (has) return list;
-  return [...list, withVideo({ ...station })];
+  const nameOf = (s) => String(s?.name || '').replace(/\s+/g, ' ').trim();
+  const idx = (list || []).findIndex((s) => re.test(nameOf(s)));
+  if (idx >= 0) {
+    const cur = list[idx];
+    const next = list.slice();
+    next[idx] = withVideo({ ...cur, url: station.url || cur.url, name: station.name || cur.name });
+    return next;
+  }
+  return [...(list || []), withVideo({ ...station })];
 }
 
 function ensureLocalStations(list) {
   let next = ensureNamedStation(list, RADIO_MARTE, /^radio\s*marte$/i);
   next = ensureNamedStation(next, FM_ITALIA, /^fm\s*italia$/i);
   next = ensureNamedStation(next, RADIO_RSC, /studio\s*centrale|^rsc\b|^rts\b/i);
+  next = ensureNamedStation(next, RADIO_ETNA_ESPRESSO, /^radio\s*etna\s*espresso\b/i);
+  next = ensureNamedStation(next, RADIO_MARGHERITA, /^radio\s*margherita\b/i);
+  next = ensureNamedStation(next, FM_CLASSIC, /^fm\s*classic$/i);
+  next = ensureNamedStation(next, RADIO_CUORE, /^radio\s*cuore\b/i);
+  next = ensureNamedStation(next, RAI_RADIO_1, /^rai\s*radio\s*1$/i);
+  next = ensureNamedStation(next, RAI_RADIO_2, /^rai\s*radio\s*2$/i);
+  next = ensureNamedStation(next, RADIO_SPORTIVA, /^radio\s*sportiva$/i);
+  next = ensureNamedStation(next, RADIO_RADICALE, /^radio\s*radicale$/i);
   return next;
 }
 
@@ -600,7 +712,15 @@ const FALLBACK = {
     { name: 'Radio Zeta', url: 'https://streamcdnb1-dd782ed59e2a4e86aabf6fc508674b59.msvdn.net/live/S9346184/XEx1LqlYbNic/playlist_audio.m3u8' },
     { ...RADIO_MARTE },
     { ...FM_ITALIA },
-    { ...RADIO_RSC }
+    { ...RADIO_RSC },
+    { ...RADIO_ETNA_ESPRESSO },
+    { ...RADIO_MARGHERITA },
+    { ...FM_CLASSIC },
+    { ...RADIO_CUORE },
+    { ...RAI_RADIO_1 },
+    { ...RAI_RADIO_2 },
+    { ...RADIO_SPORTIVA },
+    { ...RADIO_RADICALE }
   ].map(withVideo))),
   am: [
     { name: 'Rai Radio 1', url: 'http://icestreaming.rai.it/1.mp3', freq: 810 },
@@ -625,7 +745,8 @@ const TV_CHANNEL_DEFS = [
   { name: 'Radio Zeta TV', video: 'https://dd782ed59e2a4e86aabf6fc508674b59.msvdn.net/live/S9346184/XEx1LqlYbNic/playlist_video.m3u8' },
   { name: 'Virgin Radio TV', video: 'https://live02-col.msr.cdn.mediaset.net/live/ch-ew/ew-clr.isml/index.m3u8' },
   { name: 'Radio Monte Carlo TV', video: 'https://live02-col.msr.cdn.mediaset.net/live/ch-bb/bb-clr.isml/index.m3u8' },
-  { name: 'Radio Italia TV', video: 'https://radioitaliatv.akamaized.net/hls/live/2093117/RadioitaliaTV/master.m3u8' }
+  { name: 'Radio Italia TV', video: 'https://radioitaliatv.akamaized.net/hls/live/2093117/RadioitaliaTV/master.m3u8' },
+  { name: 'Rai Radio 2 TV', video: 'https://mediapolis.rai.it/relinker/relinkerServlet.htm?cont=5674080&output=16' }
 ];
 
 function tvDial() {
@@ -3182,6 +3303,41 @@ function setCrtHud(text) {
   RADIO: audio MP3/AAC dello SPECTRUM.
   TV: audio+video dallo stesso HLS (radiovisione) — allineati.
 */
+function hlsLiveConfig(url) {
+  /* Icecast Rai è molto più in diretta del visual mediapolis: stringi il buffer HLS. */
+  const raiVisual = /mediapolis\.rai\.it|cont=5674080/i.test(String(url || ''));
+  return {
+    enableWorker: true,
+    lowLatencyMode: raiVisual,
+    backBufferLength: raiVisual ? 12 : 30,
+    maxBufferLength: raiVisual ? 12 : 24,
+    maxMaxBufferLength: raiVisual ? 24 : 48,
+    maxBufferSize: (raiVisual ? 36 : 60) * 1000 * 1000,
+    maxBufferHole: 0.5,
+    liveSyncDurationCount: raiVisual ? 1 : 3,
+    liveMaxLatencyDurationCount: raiVisual ? 4 : 10,
+    liveDurationInfinity: true,
+    liveSyncOnStallIncrease: 1,
+    maxLiveSyncPlaybackRate: raiVisual ? 1.2 : 1.0,
+    testBandwidth: false,
+    abrEwmaDefaultEstimate: 1800000,
+    abrBandWidthFactor: 0.9,
+    abrBandWidthUpFactor: 0.7,
+    fragLoadingTimeOut: 12000,
+    fragLoadingMaxRetry: 5,
+    fragLoadingRetryDelay: 500,
+    manifestLoadingTimeOut: 10000,
+    manifestLoadingMaxRetry: 4,
+    manifestLoadingRetryDelay: 500,
+    levelLoadingTimeOut: 10000,
+    levelLoadingMaxRetry: 4,
+    levelLoadingRetryDelay: 500,
+    xhrSetup(xhr) {
+      try { xhr.withCredentials = false; } catch (e) { /* ignore */ }
+    }
+  };
+}
+
 function setStationVideoGain() {
   if (!stationVideo) return;
   stationVideo.volume = clamp(state.volume / 10, 0, 1);
@@ -3197,6 +3353,8 @@ function latchVideoAudio(on) {
     }
     muteTabletAudio(true);
     try { if (engine.ready) engine.silence(); } catch (e) { /* ignore */ }
+    /* Ferma il MP3 radio: altrimenti resta avanti rispetto all’HLS video */
+    try { if (engine.ready) engine.halt(); } catch (e) { /* ignore */ }
     stationVideo.muted = false;
     setStationVideoGain();
     videoAudioLatched = true;
@@ -3325,38 +3483,9 @@ function playStationVideo(url) {
   if (window.Hls?.isSupported()) {
     /*
       Live radiovisione: stabile ma avvio rapido sul cambio canale.
-      (Buffer enorme + testBandwidth ritardavano troppo il play.)
+      Rai mediapolis: più vicino al live edge (l’ice MP3 resta avanti).
     */
-    hlsPlayer = new Hls({
-      enableWorker: true,
-      lowLatencyMode: false,
-      backBufferLength: 30,
-      maxBufferLength: 24,
-      maxMaxBufferLength: 48,
-      maxBufferSize: 60 * 1000 * 1000,
-      maxBufferHole: 0.5,
-      liveSyncDurationCount: 3,
-      liveMaxLatencyDurationCount: 10,
-      liveDurationInfinity: true,
-      liveSyncOnStallIncrease: 1,
-      maxLiveSyncPlaybackRate: 1.0,
-      testBandwidth: false,
-      abrEwmaDefaultEstimate: 1800000,
-      abrBandWidthFactor: 0.9,
-      abrBandWidthUpFactor: 0.7,
-      fragLoadingTimeOut: 12000,
-      fragLoadingMaxRetry: 5,
-      fragLoadingRetryDelay: 500,
-      manifestLoadingTimeOut: 10000,
-      manifestLoadingMaxRetry: 4,
-      manifestLoadingRetryDelay: 500,
-      levelLoadingTimeOut: 10000,
-      levelLoadingMaxRetry: 4,
-      levelLoadingRetryDelay: 500,
-      xhrSetup(xhr) {
-        try { xhr.withCredentials = false; } catch (e) { /* ignore */ }
-      }
-    });
+    hlsPlayer = new Hls(hlsLiveConfig(url));
     hlsPlayer.loadSource(url);
     hlsPlayer.attachMedia(stationVideo);
     hlsPlayer.on(Hls.Events.MANIFEST_PARSED, () => {
@@ -3543,17 +3672,29 @@ function toggleViewMode(opts = {}) {
 let lastNeedlePct = null;
 let needleAnimToken = 0;
 
+/* Stessi margini di drawScale: l’ago sta sul trattino del numero, non più avanti. */
+const SCALE_VB = 1000;
+const SCALE_PAD_L = 14;
+const SCALE_PAD_R = 88;
+
+function scaleMarkPct(freq, min, max) {
+  const x = SCALE_PAD_L + ((freq - min) / (max - min)) * (SCALE_VB - SCALE_PAD_L - SCALE_PAD_R);
+  return (x / SCALE_VB) * 100;
+}
+
 function needlePctForBand(band, skinId = radioSkinId) {
-  const pad = skinId === 'vintage50' ? 0.8 : (skinId === 'mini50' ? 2.0 : 2.2);
-  if (band === 'am') {
-    return pad + ((state.am - AM.min) / (AM.max - AM.min)) * (100 - pad * 2);
+  const freq = band === 'am' ? state.am : state.fm;
+  const spec = band === 'am' ? AM : FM;
+  if (skinId === 'vintage50' || skinId === 'mini50') {
+    const pad = skinId === 'vintage50' ? 0.8 : 2.0;
+    return pad + ((freq - spec.min) / (spec.max - spec.min)) * (100 - pad * 2);
   }
-  return pad + ((state.fm - FM.min) / (FM.max - FM.min)) * (100 - pad * 2);
+  return scaleMarkPct(freq, spec.min, spec.max);
 }
 
 function setNeedlePosition(pct, { animate = false } = {}) {
   if (!dialNeedle) return;
-  const pad = radioSkinId === 'vintage50' ? 0.8 : (radioSkinId === 'mini50' ? 2.0 : 2.2);
+  const pad = radioSkinId === 'vintage50' ? 0.8 : (radioSkinId === 'mini50' ? 2.0 : (SCALE_PAD_L / SCALE_VB) * 100);
   const to = clamp(pct, pad, 100 - pad);
   if (!animate || lastNeedlePct == null) {
     needleAnimToken += 1;
@@ -7105,42 +7246,15 @@ const PAUSE_WORD_TOP = 0.92;
 const PAUSE_WORD_MID = 0.50;
 const PAUSE_WORD_EXIT_Y = 1.22;
 const PAUSE_OLA_DELAY_MS = 3000;
-const PAUSE_ROLL_EVERY_MS = 10000;
-const PAUSE_ROLL_MS = 3000;
 const pauseWordY = [PAUSE_WORD_TOP, PAUSE_WORD_TOP, PAUSE_WORD_TOP, PAUSE_WORD_TOP, PAUSE_WORD_TOP];
 let pauseWordActive = false;
 let pauseWordExiting = false;
 let pauseFxOlaTimer = 0;
-let pauseFxRollTimer = 0;
-let pauseFxRollClearTimer = 0;
 
 function clearSpecPauseFx() {
   if (pauseFxOlaTimer) clearTimeout(pauseFxOlaTimer);
-  if (pauseFxRollTimer) clearTimeout(pauseFxRollTimer);
-  if (pauseFxRollClearTimer) clearTimeout(pauseFxRollClearTimer);
   pauseFxOlaTimer = 0;
-  pauseFxRollTimer = 0;
-  pauseFxRollClearTimer = 0;
-  if (specPause) {
-    specPause.classList.remove('is-ola-ready', 'is-rolling');
-  }
-}
-
-function runSpecPauseRoll() {
-  if (!specPause || !state.power || !state.stopped || !pauseWordActive) return;
-  specPause.classList.remove('is-ola-ready');
-  specPause.classList.remove('is-rolling');
-  void specPause.offsetWidth;
-  specPause.classList.add('is-rolling');
-  if (pauseFxRollClearTimer) clearTimeout(pauseFxRollClearTimer);
-  pauseFxRollClearTimer = window.setTimeout(() => {
-    pauseFxRollClearTimer = 0;
-    if (!specPause) return;
-    specPause.classList.remove('is-rolling');
-    if (state.power && state.stopped && pauseWordActive) {
-      specPause.classList.add('is-ola-ready');
-    }
-  }, PAUSE_ROLL_MS);
+  if (specPause) specPause.classList.remove('is-ola-ready', 'is-rolling');
 }
 
 function armSpecPauseFx() {
@@ -7149,18 +7263,8 @@ function armSpecPauseFx() {
   pauseFxOlaTimer = window.setTimeout(() => {
     pauseFxOlaTimer = 0;
     if (!state.power || !state.stopped || !pauseWordActive) return;
-    if (!specPause.classList.contains('is-rolling')) {
-      specPause.classList.add('is-ola-ready');
-    }
+    specPause.classList.add('is-ola-ready');
   }, PAUSE_OLA_DELAY_MS);
-  const scheduleRoll = () => {
-    pauseFxRollTimer = window.setTimeout(() => {
-      pauseFxRollTimer = 0;
-      runSpecPauseRoll();
-      if (state.power && state.stopped && pauseWordActive) scheduleRoll();
-    }, PAUSE_ROLL_EVERY_MS);
-  };
-  scheduleRoll();
 }
 
 function resetSpecPauseWord() {
@@ -14767,7 +14871,7 @@ function syncSkinGhostPower(ghost, ghostChassis, nextId = '') {
     gVolSpin.style.transform = `rotate(${volDeg}deg)`;
   }
 
-  const pad = targetSkin === 'vintage50' ? 0.8 : (targetSkin === 'mini50' ? 2.0 : 2.2);
+  const pad = targetSkin === 'vintage50' ? 0.8 : (targetSkin === 'mini50' ? 2.0 : (SCALE_PAD_L / SCALE_VB) * 100);
   const needleTo = clamp(needlePctForBand(state.band, targetSkin), pad, 100 - pad);
   const needleStr = `${needleTo}%`;
   const gDialNeedle = ghostChassis.querySelector('#dialNeedle');
@@ -19275,6 +19379,24 @@ function remoteDeviceId() {
   }
 }
 
+function remoteSkinIdForHub() {
+  const theme = BG_THEMES.find((t) => t.id === bgThemeId);
+  if (theme?.skin) return String(theme.skin);
+  if (radioSkinId === 'vintage50') return 'vintage50';
+  if (radioSkinId === 'mini50') return 'mini50';
+  return 'classic';
+}
+
+/* Alba / giorno / crepuscolo / notte: tint sul chassis del telecomando */
+function remoteDayPhase() {
+  if (v50WxState.isDay != null) return v50WxState.isDay ? 'day' : 'night';
+  const h = new Date().getHours();
+  if (h >= 6 && h < 11) return 'dawn';
+  if (h >= 11 && h < 17) return 'day';
+  if (h >= 17 && h < 21) return 'dusk';
+  return 'night';
+}
+
 function remoteSnapshot() {
   const theme = BG_THEMES.find((t) => t.id === bgThemeId) || BG_THEMES[0];
   return {
@@ -19314,7 +19436,8 @@ function remoteSnapshot() {
     alarmRinging: Boolean(alarmRinging),
     station: state.locked?.name || '',
     bgTheme: theme?.id || '',
-    skin: theme?.skin || '',
+    skin: remoteSkinIdForHub(),
+    dayPhase: remoteDayPhase(),
     standby: Boolean(idleStandbyActive || pendingDisplayWake),
     clockTheme: clockThemeId || 'casio'
   };

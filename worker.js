@@ -20,17 +20,27 @@ const VIDEO_BY_NAME = [
   { re: /^rds(\s*100%?\s*grandi\s*successi)?(\s+social(\s+tv)?)?$|^rds\s*[-–]\s*radio\s*dimensione\s*suono$/i, video: 'https://stream.rdstv.radio/index.m3u8' },
   { re: /^radio\s*italia(\s+solo\s+musica\s+italiana)?$/i, video: 'https://radioitaliatv.akamaized.net/hls/live/2093117/RadioitaliaTV/master.m3u8' },
   { re: /^radio\s*kiss\s*kiss$/i, video: 'https://kk.fluid.stream/KKMulti/smil:KissKissTV.smil/playlist.m3u8' },
-  { re: /^radio\s*ibiza$/i, video: 'https://5929b138b139d.streamlock.net/RadioIbizaTV/livestream/playlist.m3u8' }
+  { re: /^radio\s*ibiza$/i, video: 'https://5929b138b139d.streamlock.net/RadioIbizaTV/livestream/playlist.m3u8' },
+  { re: /^rai\s*radio\s*2$/i, video: 'https://mediapolis.rai.it/relinker/relinkerServlet.htm?cont=5674080&output=16' }
 ];
 
 const VIDEO_ZOO = 'https://live02-col.msr.cdn.mediaset.net/live/ch-r1/r1-clr.isml/index.m3u8';
-const VIDEO_SPINOFF_RE = /\b(classic|ballads?|hits?|hip\s*hop|r'?n'?b|rock\s*'?\d{2}|love\s*songs?|buddha|dance|italia\s*\d|relax|next|napoli|originals|funky|disco|miami|rap|anni\s*\d|sanremo|trend|history|latina|groove|news|best)\b|\brmc\s+(?!radio\b)|\bradio\s*monte\s*carlo\s+(?!fm\b)\S|105\s*[-–]\s*(?!zoo)/i;
+/* Music Star / Rockstar = canali tematici a loop (non FM reali) */
+const VIDEO_SPINOFF_RE = /\b(classic|ballads?|hits?|hip\s*hop|r'?n'?b|rock\s*'?\d{2}|love\s*songs?|buddha|dance|italia\s*\d|relax|next|napoli|originals|funky|disco|miami|rap|anni\s*\d|sanremo|trend|history|latina|groove|news|best|music\s*star|rockstar)\b|\brmc\s+(?!radio\b)|\bradio\s*monte\s*carlo\s+(?!fm\b)\S|105\s*[-–]\s*(?!zoo)/i;
+const DIAL_KEEP_RE = /^fm\s*classic$/i;
+
+function isSpinoffName(name) {
+  const n = String(name || '').replace(/\s+/g, ' ').trim();
+  if (!n) return true;
+  if (DIAL_KEEP_RE.test(n)) return false;
+  return VIDEO_SPINOFF_RE.test(n);
+}
 
 function videoForStation(name) {
   const n = String(name || '').replace(/\s+/g, ' ').trim();
   if (!n) return '';
   if (/105/i.test(n) && /zoo/i.test(n)) return VIDEO_ZOO;
-  if (VIDEO_SPINOFF_RE.test(n)) return '';
+  if (isSpinoffName(n)) return '';
   for (const row of VIDEO_BY_NAME) {
     if (row.re.test(n)) return row.video;
   }
@@ -51,12 +61,20 @@ const AUDIO_BY_NAME = [
   { re: /^radio\s*marte$/i, url: 'https://stream1.xdevel.com/audio0s975753-313/stream/icecast.audio' },
   { re: /^fm\s*italia$/i, url: 'https://stream5.xdevel.com/audio1s975817-360/stream/icecast.audio' },
   { re: /^(rsc|r\.?\s*s\.?\s*c\.?)(\s*[-–]\s*)?(radio\s*)?studio\s*centrale$/i, url: 'https://stream.studiocentrale.it/radio/8020/radio.mp3' },
-  { re: /^radio\s*studio\s*centrale$/i, url: 'https://stream.studiocentrale.it/radio/8020/radio.mp3' }
+  { re: /^radio\s*studio\s*centrale$/i, url: 'https://stream.studiocentrale.it/radio/8020/radio.mp3' },
+  { re: /^radio\s*etna\s*espresso\b/i, url: 'https://stream5.xdevel.com/audio0s976557-1317/stream/icecast.audio' },
+  { re: /^radio\s*margherita\b/i, url: 'https://streaming.radiomargherita.com/stream/radiomargherita' },
+  { re: /^fm\s*classic$/i, url: 'https://stream1.xdevel.com/audio0s975817-359/stream/icecast.audio' },
+  { re: /^radio\s*cuore\b/i, url: 'https://stream10.xdevel.com/audio32s975552-1839/stream/icecast.audio' },
+  { re: /^rai\s*radio\s*1$/i, url: 'http://icestreaming.rai.it/1.mp3' },
+  { re: /^rai\s*radio\s*2$/i, url: 'http://icestreaming.rai.it/2.mp3' },
+  { re: /^radio\s*sportiva$/i, url: 'https://sportiva.inmystream.it/stream/sportiva' },
+  { re: /^radio\s*radicale$/i, url: 'http://live.radioradicale.it/live.mp3' }
 ];
 
 function audioForStation(name) {
   const n = String(name || '').replace(/\s+/g, ' ').trim();
-  if (!n || VIDEO_SPINOFF_RE.test(n)) return '';
+  if (!n || isSpinoffName(n)) return '';
   if (/105/i.test(n) && /zoo/i.test(n)) return '';
   for (const row of AUDIO_BY_NAME) {
     if (row.re.test(n)) return row.url;
@@ -66,29 +84,37 @@ function audioForStation(name) {
 
 /* Default Siracusa/Augusta (il client può rimappare con GPS) */
 const FREQ_BY_BRAND = [
-  { re: /^(radio\s*)?105(\s+network)?$/i, freq: 100.3 },
-  { re: /^virgin\s*radio(\s+italia)?$/i, freq: 88.8 },
-  { re: /^(r\s*101|radio\s*101)(\s*(fm|radio))?$/i, freq: 92.7 },
-  { re: /^(rmc\s+)?radio\s*monte\s*carlo(\s+fm)?$|^rmc$/i, freq: 91.8 },
-  { re: /^radio\s*deejay$/i, freq: 95.6 },
-  { re: /^(gedi\s*[-–]\s*)?radio\s*capital$/i, freq: 100.4 },
-  { re: /^m\s*2\s*o(\s+radio)?$|^m2o$/i, freq: 97.7 },
-  { re: /^rtl\s*102\.?\s*5$/i, freq: 102.7 },
-  { re: /^radio\s*freccia$/i, freq: 103.0 },
-  { re: /^radio\s*zeta$/i, freq: 101.4 },
-  { re: /^rds(\s*100%?\s*grandi\s*successi)?(\s+social(\s+tv)?)?$|^rds\s*[-–]\s*radio\s*dimensione\s*suono$/i, freq: 100.5 },
-  { re: /^radio\s*italia(\s+solo\s+musica\s+italiana)?$/i, freq: 93.5 },
-  { re: /^radio\s*kiss\s*kiss$/i, freq: 98.4 },
-  { re: /^radio\s*ibiza$/i, freq: 96.3 },
+  { re: /^(radio\s*)?105(\s+network)?$/i, freq: 88.2 },
+  { re: /^rai\s*radio\s*1$/i, freq: 89.2 },
+  { re: /^fm\s*classic$/i, freq: 90.0 },
+  { re: /^radio\s*ibiza$/i, freq: 90.7 },
+  { re: /^rai\s*radio\s*2$/i, freq: 91.3 },
+  { re: /^(rmc\s+)?radio\s*monte\s*carlo(\s+fm)?$|^rmc$/i, freq: 92.0 },
+  { re: /^(r\s*101|radio\s*101)(\s*(fm|radio))?$/i, freq: 92.8 },
   { re: /^radio\s*marte$/i, freq: 93.6 },
-  { re: /^fm\s*italia$/i, freq: 99.5 },
-  { re: /^(rsc|r\.?\s*s\.?\s*c\.?)(\s*[-–]\s*)?(radio\s*)?studio\s*centrale$/i, freq: 104.3 },
-  { re: /^radio\s*studio\s*centrale$/i, freq: 104.3 }
+  { re: /^radio\s*sportiva$/i, freq: 94.3 },
+  { re: /^fm\s*italia$/i, freq: 95.2 },
+  { re: /^radio\s*radicale$/i, freq: 95.9 },
+  { re: /^radio\s*deejay$/i, freq: 97.7 },
+  { re: /^radio\s*cuore\b/i, freq: 98.5 },
+  { re: /^radio\s*margherita\b/i, freq: 99.2 },
+  { re: /^(rsc|r\.?\s*s\.?\s*c\.?)(\s*[-–]\s*)?(radio\s*)?studio\s*centrale$/i, freq: 99.5 },
+  { re: /^radio\s*studio\s*centrale$/i, freq: 99.5 },
+  { re: /^(gedi\s*[-–]\s*)?radio\s*capital$/i, freq: 100.4 },
+  { re: /^rds(\s*100%?\s*grandi\s*successi)?(\s+social(\s+tv)?)?$|^rds\s*[-–]\s*radio\s*dimensione\s*suono$/i, freq: 101.0 },
+  { re: /^radio\s*zeta$/i, freq: 101.3 },
+  { re: /^radio\s*italia(\s+solo\s+musica\s+italiana)?$/i, freq: 101.5 },
+  { re: /^rtl\s*102\.?\s*5$/i, freq: 102.7 },
+  { re: /^virgin\s*radio(\s+italia)?$/i, freq: 103.0 },
+  { re: /^m\s*2\s*o(\s+radio)?$|^m2o$/i, freq: 104.0 },
+  { re: /^radio\s*etna\s*espresso\b/i, freq: 105.7 },
+  { re: /^radio\s*kiss\s*kiss$/i, freq: 106.0 },
+  { re: /^radio\s*freccia$/i, freq: 106.8 }
 ];
 
 function brandFreq(name) {
   const n = String(name || '').replace(/\s+/g, ' ').trim();
-  if (!n || VIDEO_SPINOFF_RE.test(n)) return null;
+  if (!n || isSpinoffName(n)) return null;
   if (/105/i.test(n) && /zoo/i.test(n)) return 99.0;
   for (const row of FREQ_BY_BRAND) {
     if (row.re.test(n)) return row.freq;
@@ -110,7 +136,15 @@ const SEED_MAINS = [
   { name: 'Radio Zeta', url: 'https://streamcdnb1-dd782ed59e2a4e86aabf6fc508674b59.msvdn.net/live/S9346184/XEx1LqlYbNic/playlist_audio.m3u8', bitrate: 192, codec: 'AAC', votes: 2e9 },
   { name: 'Radio Marte', url: 'https://stream1.xdevel.com/audio0s975753-313/stream/icecast.audio', bitrate: 128, codec: 'MP3', votes: 2e9 },
   { name: 'FM Italia', url: 'https://stream5.xdevel.com/audio1s975817-360/stream/icecast.audio', bitrate: 128, codec: 'MP3', votes: 2e9 },
-  { name: 'RSC - Radio Studio Centrale', url: 'https://stream.studiocentrale.it/radio/8020/radio.mp3', bitrate: 192, codec: 'MP3', votes: 2e9 }
+  { name: 'RSC - Radio Studio Centrale', url: 'https://stream.studiocentrale.it/radio/8020/radio.mp3', bitrate: 192, codec: 'MP3', votes: 2e9 },
+  { name: 'Radio Etna Espresso', url: 'https://stream5.xdevel.com/audio0s976557-1317/stream/icecast.audio', bitrate: 128, codec: 'MP3', votes: 2e9 },
+  { name: 'Radio Margherita', url: 'https://streaming.radiomargherita.com/stream/radiomargherita', bitrate: 320, codec: 'MP3', votes: 2e9 },
+  { name: 'FM Classic', url: 'https://stream1.xdevel.com/audio0s975817-359/stream/icecast.audio', bitrate: 128, codec: 'MP3', votes: 2e9 },
+  { name: 'Radio Cuore', url: 'https://stream10.xdevel.com/audio32s975552-1839/stream/icecast.audio', bitrate: 128, codec: 'MP3', votes: 2e9 },
+  { name: 'Rai Radio 1', url: 'http://icestreaming.rai.it/1.mp3', bitrate: 256, codec: 'MP3', votes: 2e9 },
+  { name: 'Rai Radio 2', url: 'http://icestreaming.rai.it/2.mp3', video: 'https://mediapolis.rai.it/relinker/relinkerServlet.htm?cont=5674080&output=16', bitrate: 256, codec: 'MP3', votes: 2e9 },
+  { name: 'Radio Sportiva', url: 'https://sportiva.inmystream.it/stream/sportiva', bitrate: 36, codec: 'AAC', votes: 2e9 },
+  { name: 'Radio Radicale', url: 'http://live.radioradicale.it/live.mp3', bitrate: 128, codec: 'MP3', votes: 2e9 }
 ].map((s) => ({ ...s, freq: brandFreq(s.name) }));
 
 function withVideo(station) {
@@ -154,11 +188,20 @@ const FM_SLOTS = [...new Set([
 ])].sort((a, b) => a - b);
 const AM_SLOTS = slots(567, 1602, 81, 810);
 
+/* Spin-off solo digitali (es. RDS Relax): non vanno sul dial FM */
+function isDialSpinoff(name) {
+  return isSpinoffName(name);
+}
+
 function applyBrandFreqs(list) {
-  return list.map((s) => {
-    const f = brandFreq(s.name);
-    return f != null ? { ...s, freq: f } : s;
-  }).sort((a, b) => a.freq - b.freq);
+  return (list || [])
+    .filter((s) => !isDialSpinoff(s?.name))
+    .map((s) => {
+      const f = brandFreq(s.name);
+      return f != null ? { ...s, freq: f } : null;
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.freq - b.freq);
 }
 
 function hintedFreq(name, band) {
@@ -236,6 +279,8 @@ async function fetchJSON(url) {
 }
 
 async function resolveEntry(station) {
+  const rawName = String(station.name || '').replace(/\s+/g, ' ').trim();
+  if (isDialSpinoff(rawName)) return null;
   let url = station.url_resolved || station.url || '';
   /* Solo progressivi: niente m3u8 nel percorso radio/spettro */
   if (!url || /\.m3u8(\?|$)/i.test(url)) return null;
