@@ -1,4 +1,4 @@
-const APP_VERSION = 'v655';
+const APP_VERSION = 'v663';
 /* PROVA Classic 70/80: facciata gameplay live proiettata 3D sul cabinet (false = torna esatto a v446) */
 const CLASSIC_LIVE_FACE_3D = true;
 
@@ -70,7 +70,7 @@ const VIDEO_ZOO = 'https://live02-col.msr.cdn.mediaset.net/live/ch-r1/r1-clr.ism
 /* Music Star / Rockstar = canali tematici a loop (non FM reali) */
 const VIDEO_SPINOFF_RE = /\b(classic|ballads?|hits?|hip\s*hop|r'?n'?b|rock\s*'?\d{2}|love\s*songs?|buddha|dance|italia\s*\d|relax|next|napoli|originals|funky|disco|miami|rap|anni\s*\d|sanremo|trend|history|latina|groove|news|best|music\s*star|rockstar)\b|\brmc\s+(?!radio\b)|\bradio\s*monte\s*carlo\s+(?!fm\b)\S|105\s*[-–]\s*(?!zoo)/i;
 /* Emittenti locali vere che contengono una parola “spin-off” (es. FM Classic) */
-const DIAL_KEEP_RE = /^fm\s*classic$/i;
+const DIAL_KEEP_RE = /^(fm\s*classic|radio\s*amore(\s+dance|\s+i\s*migliori\s*anni)?)$/i;
 
 function isSpinoffName(name) {
   const n = String(name || '').replace(/\s+/g, ' ').trim();
@@ -118,7 +118,14 @@ const AUDIO_BY_NAME = [
   { re: /^rai\s*radio\s*1$/i, url: 'http://icestreaming.rai.it/1.mp3' },
   { re: /^rai\s*radio\s*2$/i, url: 'http://icestreaming.rai.it/2.mp3' },
   { re: /^radio\s*sportiva$/i, url: 'https://sportiva.inmystream.it/stream/sportiva' },
-  { re: /^radio\s*radicale$/i, url: 'http://live.radioradicale.it/live.mp3' }
+  { re: /^radio\s*radicale$/i, url: 'http://live.radioradicale.it/live.mp3' },
+  { re: /^rai\s*radio\s*3$/i, url: 'http://icestreaming.rai.it/3.mp3' },
+  { re: /^radio\s*24$/i, url: 'http://shoutcast2.radio24.it:8000/;stream.mp3' },
+  { re: /^(radio\s*)?power\s*station$/i, url: 'https://stream.laut.fm/radiopowerstation' },
+  { re: /^radio\s*amore\s*dance$/i, url: 'https://stream10.xdevel.com/audio5s977886-2319/stream/icecast.audio' },
+  { re: /^radio\s*amore\s*i\s*migliori\s*anni$/i, url: 'https://stream10.xdevel.com/audio7s977886-2321/stream/icecast.audio' },
+  { re: /^radio\s*amore$/i, url: 'https://stream10.xdevel.com/audio8s977886-2322/stream/icecast.audio' },
+  { re: /^radio\s*jukebox$/i, url: 'http://onair15.xdevel.com:9096/;stream.mp3' }
 ];
 
 function audioForStation(name) {
@@ -143,20 +150,27 @@ function withVideo(station) {
 const ZONE_FREQ_ROWS = {
   /* Catasto / rilevamento città: una frequenza urbana per rete, non la griglia finta */
   siracusa: [
+    { re: /^radio\s*amore\s*dance$/i, freq: 87.8 },
     { re: /^(radio\s*)?105(\s+network)?$/i, freq: 88.2 },
+    /* Floridia / Siracusa, scheda RMB */
+    { re: /^radio\s*cuore\b/i, freq: 88.5 },
     { re: /^rai\s*radio\s*1$/i, freq: 89.2 },
     { re: /^fm\s*classic$/i, freq: 90.0 },
     { re: /^radio\s*ibiza$/i, freq: 90.7 },
     /* Belvedere Siracusa (MF02 ufficiale) */
     { re: /^rai\s*radio\s*2$/i, freq: 91.3 },
+    { re: /^radio\s*amore\s*i\s*migliori\s*anni$/i, freq: 91.6 },
     { re: /^(rmc\s+)?radio\s*monte\s*carlo(\s+fm)?$|^rmc$/i, freq: 92.0 },
     { re: /^(r\s*101|radio\s*101)(\s*(fm|radio))?$/i, freq: 92.8 },
+    { re: /^rai\s*radio\s*3$/i, freq: 93.3 },
     { re: /^radio\s*marte$/i, freq: 93.6 },
     { re: /^radio\s*sportiva$/i, freq: 94.3 },
     { re: /^fm\s*italia$/i, freq: 95.2 },
     { re: /^radio\s*radicale$/i, freq: 95.9 },
+    { re: /^radio\s*24$/i, freq: 97.3 },
     { re: /^radio\s*deejay$/i, freq: 97.7 },
-    { re: /^radio\s*cuore\b/i, freq: 98.5 },
+    { re: /^(radio\s*)?power\s*station$/i, freq: 98.4 },
+    { re: /^radio\s*amore$/i, freq: 99.0 },
     { re: /^radio\s*margherita\b/i, freq: 99.2 },
     { re: /^(rsc|r\.?\s*s\.?\s*c\.?|rts)(\s*[-–]\s*)?(radio\s*)?studio\s*centrale$/i, freq: 99.5 },
     { re: /^radio\s*studio\s*centrale$/i, freq: 99.5 },
@@ -167,6 +181,7 @@ const ZONE_FREQ_ROWS = {
     { re: /^rtl\s*102\.?\s*5$/i, freq: 102.7 },
     { re: /^virgin\s*radio(\s+italia)?$/i, freq: 103.0 },
     { re: /^m\s*2\s*o(\s+radio)?$|^m2o$/i, freq: 104.0 },
+    { re: /^radio\s*jukebox$/i, freq: 104.9 },
     { re: /^radio\s*etna\s*espresso\b/i, freq: 105.7 },
     { re: /^radio\s*kiss\s*kiss$/i, freq: 106.0 },
     { re: /^radio\s*freccia$/i, freq: 106.8 }
@@ -177,6 +192,8 @@ const ZONE_FREQ_ROWS = {
     { re: /^(r\s*101|radio\s*101)(\s*(fm|radio))?$/i, freq: 101.0 },
     { re: /^(rmc\s+)?radio\s*monte\s*carlo(\s+fm)?$|^rmc$/i, freq: 105.3 },
     { re: /^radio\s*deejay$/i, freq: 99.7 },
+    { re: /^rai\s*radio\s*3$/i, freq: 99.4 },
+    { re: /^radio\s*24$/i, freq: 104.8 },
     { re: /^(gedi\s*[-–]\s*)?radio\s*capital$/i, freq: 90.1 },
     { re: /^m\s*2\s*o(\s+radio)?$|^m2o$/i, freq: 91.7 },
     { re: /^rtl\s*102\.?\s*5$/i, freq: 102.5 },
@@ -245,6 +262,7 @@ const FM_CLASSIC = {
 const RADIO_CUORE = {
   name: 'Radio Cuore',
   url: 'https://stream10.xdevel.com/audio32s975552-1839/stream/icecast.audio',
+  homepage: 'https://gruppormb.it/radio-cuore/',
   bitrate: 128,
   codec: 'MP3'
 };
@@ -273,7 +291,55 @@ const RADIO_RADICALE = {
   bitrate: 128,
   codec: 'MP3'
 };
-
+const RAI_RADIO_3 = {
+  name: 'Rai Radio 3',
+  url: 'http://icestreaming.rai.it/3.mp3',
+  homepage: 'https://www.rai.it/',
+  bitrate: 256,
+  codec: 'MP3'
+};
+const RADIO_24 = {
+  name: 'Radio 24',
+  url: 'http://shoutcast2.radio24.it:8000/;stream.mp3',
+  homepage: 'https://www.radio24.it/',
+  bitrate: 64,
+  codec: 'MP3'
+};
+const POWER_STATION = {
+  name: 'Power Station',
+  url: 'https://stream.laut.fm/radiopowerstation',
+  homepage: 'https://radiopowerstation.altervista.org/',
+  bitrate: 128,
+  codec: 'MP3'
+};
+const RADIO_AMORE_DANCE = {
+  name: 'Radio Amore Dance',
+  url: 'https://stream10.xdevel.com/audio5s977886-2319/stream/icecast.audio',
+  homepage: 'https://www.grupporadioamore.it/',
+  bitrate: 128,
+  codec: 'MP3'
+};
+const RADIO_AMORE_ANNI = {
+  name: 'Radio Amore i Migliori Anni',
+  url: 'https://stream10.xdevel.com/audio7s977886-2321/stream/icecast.audio',
+  homepage: 'https://www.grupporadioamore.it/',
+  bitrate: 128,
+  codec: 'MP3'
+};
+const RADIO_AMORE = {
+  name: 'Radio Amore',
+  url: 'https://stream10.xdevel.com/audio8s977886-2322/stream/icecast.audio',
+  homepage: 'https://www.grupporadioamore.it/',
+  bitrate: 128,
+  codec: 'MP3'
+};
+const RADIO_JUKEBOX = {
+  name: 'Radio Jukebox',
+  url: 'http://onair15.xdevel.com:9096/;stream.mp3',
+  homepage: 'https://radiojukebox.info/',
+  bitrate: 128,
+  codec: 'MP3'
+};
 function readSavedZone() {
   try {
     const id = localStorage.getItem(ZONE_KEY);
@@ -338,6 +404,13 @@ function ensureLocalStations(list) {
   next = ensureNamedStation(next, RAI_RADIO_2, /^rai\s*radio\s*2$/i);
   next = ensureNamedStation(next, RADIO_SPORTIVA, /^radio\s*sportiva$/i);
   next = ensureNamedStation(next, RADIO_RADICALE, /^radio\s*radicale$/i);
+  next = ensureNamedStation(next, RAI_RADIO_3, /^rai\s*radio\s*3$/i);
+  next = ensureNamedStation(next, RADIO_24, /^radio\s*24$/i);
+  next = ensureNamedStation(next, POWER_STATION, /^(radio\s*)?power\s*station$/i);
+  next = ensureNamedStation(next, RADIO_AMORE_DANCE, /^radio\s*amore\s*dance$/i);
+  next = ensureNamedStation(next, RADIO_AMORE_ANNI, /^radio\s*amore\s*i\s*migliori\s*anni$/i);
+  next = ensureNamedStation(next, RADIO_AMORE, /^radio\s*amore$/i);
+  next = ensureNamedStation(next, RADIO_JUKEBOX, /^radio\s*jukebox$/i);
   return next;
 }
 
@@ -720,7 +793,14 @@ const FALLBACK = {
     { ...RAI_RADIO_1 },
     { ...RAI_RADIO_2 },
     { ...RADIO_SPORTIVA },
-    { ...RADIO_RADICALE }
+    { ...RADIO_RADICALE },
+    { ...RAI_RADIO_3 },
+    { ...RADIO_24 },
+    { ...POWER_STATION },
+    { ...RADIO_AMORE_DANCE },
+    { ...RADIO_AMORE_ANNI },
+    { ...RADIO_AMORE },
+    { ...RADIO_JUKEBOX }
   ].map(withVideo))),
   am: [
     { name: 'Rai Radio 1', url: 'http://icestreaming.rai.it/1.mp3', freq: 810 },
@@ -1287,30 +1367,196 @@ const LOGO_DOMAIN_BY_NAME = [
   { re: /^m\s*2\s*o\b|^m2o/i, domain: 'm2o.it' },
   { re: /radio\s*italia/i, domain: 'radioitalia.it' },
   { re: /rai\s*radio/i, domain: 'rai.it' },
-  { re: /radio\s*24/i, domain: 'radio24.it' }
+  { re: /radio\s*24/i, domain: 'radio24.it' },
+  { re: /^(radio\s*)?power\s*station$/i, domain: 'radiopowerstation.altervista.org' }
 ];
 
-function logoUrlForStation(station) {
-  if (!station) return '';
-  const raw = String(station.favicon || '').trim();
-  if (/^https?:\/\//i.test(raw)) return `/logo?u=${encodeURIComponent(raw)}`;
-  const home = String(station.homepage || '').trim();
+const LOGO_FILE_BY_NAME = [
+  { re: /^(radio\s*)?105(\s+network)?$/i, file: '/img/logos/radio-105.png' },
+  { re: /^virgin\s*radio/i, file: '/img/logos/virgin.png' },
+  { re: /^(r\s*101|radio\s*101)/i, file: '/img/logos/r101.png' },
+  { re: /radio\s*monte\s*carlo|^rmc$/i, file: '/img/logos/rmc.png' },
+  { re: /radio\s*kiss\s*kiss/i, file: '/img/logos/kisskiss.png' },
+  { re: /radio\s*ibiza/i, file: '/img/logos/ibiza.png' },
+  { re: /^rds\b/i, file: '/img/logos/rds.png' },
+  { re: /^rtl\s*102/i, file: '/img/logos/rtl.png' },
+  { re: /radio\s*freccia/i, file: '/img/logos/freccia.png' },
+  { re: /radio\s*zeta/i, file: '/img/logos/zeta.png' },
+  { re: /radio\s*marte/i, file: '/img/logos/marte.png' },
+  { re: /studio\s*centrale|^rsc\b/i, file: '/img/logos/studio-centrale.png' },
+  { re: /^radio\s*amore\s*dance$/i, file: '/img/logos/amore-dance.png' },
+  { re: /^radio\s*amore\s*i\s*migliori\s*anni$/i, file: '/img/logos/amore-anni.png' },
+  { re: /^radio\s*amore$/i, file: '/img/logos/amore.png' },
+  { re: /^radio\s*jukebox$/i, file: '/img/logos/jukebox.png' },
+  { re: /^fm\s*italia$/i, file: '/img/logos/fm-italia.png' },
+  { re: /radio\s*deejay/i, file: '/img/logos/deejay.png' },
+  { re: /radio\s*capital/i, file: '/img/logos/capital.png' },
+  { re: /^m\s*2\s*o\b|^m2o/i, file: '/img/logos/m2o.png' },
+  { re: /radio\s*italia/i, file: '/img/logos/radio-italia.png' },
+  { re: /rai\s*radio|^rai\b/i, file: '/img/logos/rai.png' },
+  { re: /radio\s*24/i, file: '/img/logos/radio24.png' },
+  { re: /radio\s*sportiva/i, file: '/img/logos/sportiva.png' },
+  { re: /radio\s*radicale/i, file: '/img/logos/radicale.png' },
+  { re: /radio\s*cuore/i, file: '/img/logos/cuore.png' },
+  { re: /radio\s*margherita/i, file: '/img/logos/margherita.png' },
+  { re: /etna\s*espresso/i, file: '/img/logos/etna.png' },
+  { re: /fm\s*classic/i, file: '/img/logos/fm-classic.png' },
+  { re: /radio\s*armisa/i, file: '/img/logos/armisa.png' },
+  { re: /^(radio\s*)?power\s*station$/i, file: '/img/logos/power-station.png' }
+];
+
+const LOGO_MEM_KEY = 'mytuner-logo-ok-v1';
+
+function stationLogoKey(station) {
+  return String(station?.name || '')
+    .replace(/\s+/g, ' ')
+    .replace(/\s+TV$/i, '')
+    .trim()
+    .toLowerCase();
+}
+
+function readLogoMemory() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LOGO_MEM_KEY) || '{}');
+    return raw && typeof raw === 'object' ? raw : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function rememberStationLogo(station, url) {
+  const key = stationLogoKey(station);
+  const src = String(url || '').trim();
+  if (!key || !src) return;
+  const map = readLogoMemory();
+  if (map[key] === src) return;
+  map[key] = src;
+  try { localStorage.setItem(LOGO_MEM_KEY, JSON.stringify(map)); } catch (e) { /* ignore */ }
+}
+
+function domainForStation(station, name) {
+  const home = String(station?.homepage || '').trim();
   if (home) {
     try {
       const host = new URL(home).hostname;
-      if (host) return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=64`;
+      if (host) return host;
     } catch (e) { /* ignore */ }
   }
+  for (const row of LOGO_DOMAIN_BY_NAME) {
+    if (row.re.test(name)) return row.domain;
+  }
+  return '';
+}
+
+function logoCandidatesForStation(station) {
+  if (!station) return [];
   const n = String(station.name || '')
     .replace(/\s+/g, ' ')
     .replace(/\s+TV$/i, '')
     .trim();
-  for (const row of LOGO_DOMAIN_BY_NAME) {
-    if (row.re.test(n)) {
-      return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(row.domain)}&sz=64`;
-    }
+  const out = [];
+  const add = (url) => {
+    const u = String(url || '').trim();
+    if (u && !out.includes(u)) out.push(u);
+  };
+  for (const row of LOGO_FILE_BY_NAME) {
+    if (row.re.test(n)) add(`${row.file}?v=${APP_VERSION}`);
   }
-  return '';
+  const raw = String(station.favicon || '').trim();
+  if (/^https?:\/\//i.test(raw)) add(`/logo?u=${encodeURIComponent(raw)}`);
+  const domain = domainForStation(station, n);
+  if (domain) {
+    add(`https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128`);
+    add(`https://icons.duckduckgo.com/ip3/${domain}.ico`);
+  }
+  return out;
+}
+
+function logoUrlForStation(station) {
+  const list = logoCandidatesForStation(station);
+  if (!list.length) return '';
+  const bundled = list.find((url) => url.startsWith('/img/logos/'));
+  if (bundled) return bundled;
+  const mem = readLogoMemory()[stationLogoKey(station)];
+  if (mem && (list.includes(mem) || /^https?:\/\//i.test(mem) || mem.startsWith('/'))) return mem;
+  return list[0];
+}
+
+function bindStationLogo(img, host, station, label) {
+  const queue = [];
+  const first = logoUrlForStation(station);
+  if (first) queue.push(first);
+  for (const url of logoCandidatesForStation(station)) {
+    if (!queue.includes(url)) queue.push(url);
+  }
+  const letter = () => {
+    if (img.parentNode) img.remove();
+    if (host) {
+      host.classList.add('is-empty');
+      host.textContent = (label || '?').slice(0, 1).toUpperCase();
+    }
+  };
+  if (!queue.length) {
+    letter();
+    return;
+  }
+  let i = 0;
+  const step = () => {
+    if (i >= queue.length) {
+      letter();
+      return;
+    }
+    const url = queue[i++];
+    img.onload = () => {
+      if ((img.naturalWidth || 0) < 8 || (img.naturalHeight || 0) < 8) {
+        step();
+        return;
+      }
+      rememberStationLogo(station, url);
+      host?.classList.remove('is-empty');
+    };
+    img.onerror = () => step();
+    img.src = url;
+  };
+  step();
+}
+
+function prefetchStationLogos(list) {
+  const jobs = (list || []).filter((st) => {
+    const urls = logoCandidatesForStation(st);
+    return urls.length && !urls.some((url) => url.startsWith('/img/logos/'));
+  });
+  if (!jobs.length) return;
+  let cursor = 0;
+  let left = jobs.length;
+  const finish = () => {
+    left -= 1;
+    if (left <= 0) {
+      try { sendStationsToRemote(); } catch (e) { /* ignore */ }
+    }
+  };
+  const next = () => {
+    if (cursor >= jobs.length) return;
+    const st = jobs[cursor++];
+    const urls = logoCandidatesForStation(st);
+    const probe = (n) => {
+      if (n >= urls.length) {
+        finish();
+        next();
+        return;
+      }
+      const img = new Image();
+      img.onload = () => {
+        if ((img.naturalWidth || 0) >= 8 && (img.naturalHeight || 0) >= 8) rememberStationLogo(st, urls[n]);
+        finish();
+        next();
+      };
+      img.onerror = () => probe(n + 1);
+      img.src = urls[n];
+    };
+    probe(0);
+  };
+  for (let i = 0; i < 3; i += 1) next();
 }
 
 let currentTrackArtist = '';
@@ -1761,25 +2007,53 @@ function setStationNameText(text, { gold = false } = {}) {
 
 function paintStationLogo(station) {
   if (!stationLogo) return;
-  const src = state.power && station ? logoUrlForStation(station) : '';
-  if (!src) {
+  if (!state.power || !station) {
     stationLogo.hidden = true;
     stationLogo.removeAttribute('src');
     stationLogo.dataset.src = '';
+    stationLogo.dataset.token = '';
     return;
   }
-  if (stationLogo.dataset.src === src) {
-    stationLogo.hidden = false;
-    return;
+  const queue = [];
+  const first = logoUrlForStation(station);
+  if (first) queue.push(first);
+  for (const url of logoCandidatesForStation(station)) {
+    if (!queue.includes(url)) queue.push(url);
   }
-  stationLogo.dataset.src = src;
-  stationLogo.onload = () => { stationLogo.hidden = false; };
-  stationLogo.onerror = () => {
+  if (!queue.length) {
     stationLogo.hidden = true;
     stationLogo.removeAttribute('src');
     stationLogo.dataset.src = '';
+    stationLogo.dataset.token = '';
+    return;
+  }
+  const token = `${stationLogoKey(station)}|${queue.join('|')}`;
+  if (stationLogo.dataset.token === token && !stationLogo.hidden) return;
+  stationLogo.dataset.token = token;
+  let i = 0;
+  const step = () => {
+    if (stationLogo.dataset.token !== token) return;
+    if (i >= queue.length) {
+      stationLogo.hidden = true;
+      stationLogo.removeAttribute('src');
+      stationLogo.dataset.src = '';
+      return;
+    }
+    const url = queue[i++];
+    stationLogo.onload = () => {
+      if (stationLogo.dataset.token !== token) return;
+      if ((stationLogo.naturalWidth || 0) < 8 || (stationLogo.naturalHeight || 0) < 8) {
+        step();
+        return;
+      }
+      rememberStationLogo(station, url);
+      stationLogo.hidden = false;
+      stationLogo.dataset.src = url;
+    };
+    stationLogo.onerror = () => step();
+    stationLogo.src = url;
   };
-  stationLogo.src = src;
+  step();
 }
 
 function stopTrackPoll() {
@@ -7732,6 +8006,7 @@ async function loadStations() {
   if (!catalog.fm.length) catalog.fm = FALLBACK.fm.map((s) => withVideo({ ...s }));
   if (!catalog.am.length) catalog.am = FALLBACK.am.map((s) => withVideo({ ...s }));
   catalog.fm = applyBrandFreqs(ensureLocalStations(catalog.fm.map((s) => withVideo({ ...s }))));
+  try { prefetchStationLogos(allCatalogStations()); } catch (e) { /* ignore */ }
   rebuildDialForMode();
   showLockedName();
   paintModeTag();
@@ -9781,8 +10056,14 @@ function serializeSettingsMirror() {
     if (el === radio) break;
     el = el.parentElement;
   }
-  const r = bay.getBoundingClientRect();
-  return { html: clone.outerHTML, chain, size: { w: Math.round(r.width), h: Math.round(r.height) } };
+  /* Scala del telecomando = pannello Classic (vetro intero), non la nicchia Mini/Vintage:
+     così le icone restano grandi come sulla 70/80 e non saltano cambiando radio. */
+  const glass = document.getElementById('glass')?.getBoundingClientRect?.();
+  const live = bay.getBoundingClientRect();
+  const niche = radioSkinId === 'mini50' || radioSkinId === 'vintage50';
+  const h = Math.round((niche && glass?.height > 80) ? glass.height : (live.height || glass?.height || 0));
+  const w = Math.round((niche && glass?.width > 80) ? glass.width * (0.95 / 2.15) : (live.width || glass?.width || 0));
+  return { html: clone.outerHTML, chain, size: { w, h } };
 }
 
 function sendSettingsMirrorNow() {
@@ -15119,18 +15400,20 @@ function buildRadioSkinGhost(nextId) {
   clone.style.transform = '';
   clone.style.opacity = '1';
   clone.style.filter = '';
+  ghost.appendChild(clone);
+  clip.appendChild(ghost);
+  document.body.appendChild(clip);
+  /* Prima skin class, poi baia: così Mini/Vintage precaticano la grandezza salvata (Modifica display). */
+  decorateSkinGhost(ghost, clone, nextId);
   const ghostBay = clone.querySelector('.settings-bay');
   if (ghostBay) {
-    applySettingsBayLayoutTo(ghostBay, nextId === 'vintage50' ? 'vintage50' : '');
+    const baySkin = nextId === 'vintage50' || nextId === 'mini50' ? nextId : '';
+    applySettingsBayLayoutTo(ghostBay, baySkin);
     ghostBay.querySelector('.settings-bay-rimodula')?.classList.add('is-hidden');
     ghostBay.querySelectorAll('.settings-bay-handle').forEach((h) => h.classList.add('is-hidden'));
   }
   /* Impostazioni aperte: già visibili nel riquadro della radio in arrivo (niente overlay a schermo). */
   prepareGhostSettings(clone);
-  ghost.appendChild(clone);
-  clip.appendChild(ghost);
-  document.body.appendChild(clip);
-  decorateSkinGhost(ghost, clone, nextId);
   if (nextId === 'vintage50') {
     try { paintGhostV50Odo(clone); } catch (e) { /* ignore */ }
   }
@@ -15187,6 +15470,8 @@ function takeVintageWarm() {
     built.ghostChassis.style.removeProperty('max-width');
     built.ghostChassis.style.removeProperty('max-height');
     decorateSkinGhost(built.ghost, built.ghostChassis, 'vintage50');
+    const warmBay = built.ghostChassis.querySelector('.settings-bay');
+    if (warmBay) applySettingsBayLayoutTo(warmBay, 'vintage50');
     prepareGhostSettings(built.ghostChassis);
     try { paintGhostV50Odo(built.ghostChassis); } catch (e) { /* ignore */ }
   }
@@ -15339,6 +15624,8 @@ function finishRadioSkinSlide(commit) {
       paintV50Odo(new Date(), true);
     }
     if (keepSettings) {
+      /* Nicchia già ricalcolata: riapplica subito la grandezza salvata (niente salto al CSS default). */
+      try { applyV50SettingsBayRect(); } catch (e) { /* ignore */ }
       const panel = document.getElementById('monitorSettings');
       if (panel) {
         panel.classList.remove('is-hidden', 'is-finger-drag', 'is-finger-snap', 'is-peek-open');
@@ -17637,29 +17924,18 @@ function paintAlarmStationChip() {
   }
   const label = st.name || 'Stazione';
   const mhz = st.band === 'am' ? `${Math.round(st.freq)} kHz` : `${Number(st.freq).toFixed(1)} MHz`;
-  const logo = logoUrlForStation(st);
   chip.innerHTML = '';
   const ico = document.createElement('span');
   ico.className = 'alarm-station-logo-wrap';
   ico.setAttribute('aria-hidden', 'true');
-  if (logo) {
-    const img = document.createElement('img');
-    img.className = 'alarm-station-logo';
-    img.alt = '';
-    img.decoding = 'async';
-    img.width = 44;
-    img.height = 44;
-    img.src = logo;
-    img.onerror = () => {
-      img.remove();
-      ico.classList.add('is-empty');
-      ico.textContent = label.slice(0, 1).toUpperCase();
-    };
-    ico.appendChild(img);
-  } else {
-    ico.classList.add('is-empty');
-    ico.textContent = label.slice(0, 1).toUpperCase();
-  }
+  const img = document.createElement('img');
+  img.className = 'alarm-station-logo';
+  img.alt = '';
+  img.decoding = 'async';
+  img.width = 44;
+  img.height = 44;
+  ico.appendChild(img);
+  bindStationLogo(img, ico, st, label);
   const meta = document.createElement('div');
   meta.className = 'alarm-station-meta';
   const nameEl = document.createElement('div');
@@ -17976,29 +18252,17 @@ function paintSettingsStationsGrid() {
     const key = stationKeyOf(st);
     if (key && key === highlightKey) btn.classList.add('is-active');
     const label = st.name || (st.band === 'am' ? `${Math.round(st.freq)}` : Number(st.freq).toFixed(1));
-    const logo = logoUrlForStation(st);
     const ico = document.createElement('span');
     ico.className = 'monitor-station-ico';
     ico.setAttribute('aria-hidden', 'true');
-    if (logo) {
-      const img = document.createElement('img');
-      img.className = 'monitor-station-logo';
-      img.alt = '';
-      img.decoding = 'async';
-      img.loading = 'lazy';
-      img.width = 32;
-      img.height = 32;
-      img.src = logo;
-      img.onerror = () => {
-        img.remove();
-        ico.classList.add('is-empty');
-        ico.textContent = (label || '?').slice(0, 1).toUpperCase();
-      };
-      ico.appendChild(img);
-    } else {
-      ico.classList.add('is-empty');
-      ico.textContent = (label || '?').slice(0, 1).toUpperCase();
-    }
+    const img = document.createElement('img');
+    img.className = 'monitor-station-logo';
+    img.alt = '';
+    img.decoding = 'async';
+    img.width = 32;
+    img.height = 32;
+    ico.appendChild(img);
+    bindStationLogo(img, ico, st, label);
     const nameEl = document.createElement('span');
     nameEl.className = 'monitor-station-name';
     nameEl.textContent = label;
@@ -18937,8 +19201,8 @@ function settingsEnter() {
       return;
     }
     const progress = Math.abs(dx) / width;
-    const fast = Math.abs(velocity) > 0.55;
-    const shouldCommit = commit && (progress >= SNAP || (fast && progress > 0.08));
+    const fast = Math.abs(velocity) > 0.85;
+    const shouldCommit = commit && (progress >= 0.38 || (fast && progress >= 0.22));
     const goDir = dir;
     const goPeek = peekId;
     panel.classList.remove('is-finger-drag');

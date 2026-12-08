@@ -1912,7 +1912,7 @@ function ensureSettingsMirrorFrame() {
   frame.className = 'settings-mirror-frame';
   frame.title = 'Impostazioni radio';
   frame.setAttribute('allow', '');
-  frame.src = '/control/mirror.html?v=77';
+  frame.src = '/control/mirror.html?v=84';
   settingsBrowser.appendChild(frame);
   settingsMirrorFrame = frame;
   return frame;

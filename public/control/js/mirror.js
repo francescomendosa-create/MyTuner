@@ -107,6 +107,13 @@ function fitToPhone() {
 }
 window.addEventListener('resize', fitToPhone);
 
+/* Geometria nicchia (inline !important) non deve restringere il pannello sul telefono */
+function scrubBayChrome(el) {
+  if (!el) return;
+  el.classList.remove('has-custom-rect', 'is-screen-frozen');
+  el.removeAttribute('style');
+}
+
 function render(d) {
   if (!d || typeof d.html !== 'string') return;
   const h = Number(d.size?.h) || 0;
@@ -119,14 +126,17 @@ function render(d) {
   const doc = parser.parseFromString(d.html, 'text/html');
   const srcBay = doc.body.firstElementChild;
   if (!srcBay) return;
+  scrubBayChrome(srcBay);
   if (!bay || key !== chainKey) {
     chainKey = key;
     const host = buildChain(chain);
     bay = document.importNode(srcBay, true);
+    scrubBayChrome(bay);
     host.appendChild(bay);
   } else {
     syncChainClasses(chain);
     if (d.html !== lastHtml) bay = morph(bay, srcBay);
+    scrubBayChrome(bay);
   }
   lastHtml = d.html;
   waitEl?.remove();
@@ -317,10 +327,9 @@ function settleDrag(commit) {
   const span = f.axis === 'y' ? f.height : f.width;
   const delta = f.axis === 'y' ? f.dy : f.dx;
   const progress = Math.abs(delta) / (span || 1);
-  const scale = Number(document.documentElement.style.getPropertyValue('--mirror-s')) || 1;
-  const fast = Math.abs(f.vx) / scale > 0.55;
-  const min = f.axis === 'y' ? 0.16 : 0.28;
-  const go = Boolean(commit && f.to && (progress >= min || (fast && progress > 0.08)));
+  const fast = Math.abs(f.vx) > 0.85;
+  const min = f.axis === 'y' ? 0.22 : 0.38;
+  const go = Boolean(commit && f.to && (progress >= min || (fast && progress >= 0.22)));
   f.panel.classList.remove('is-finger-drag');
   f.panel.classList.add('is-finger-snap');
   f.from.style.transition = '';
@@ -437,6 +446,9 @@ document.addEventListener('pointermove', (e) => {
     drag.dx = p.dx;
     drag.dy = p.dy;
     applyDrag();
+    /* Stessi spostamenti alla radio, così non conferma e poi torna indietro */
+    p.dirty = true;
+    if (!moveRaf) moveRaf = requestAnimationFrame(flushMoves);
     return;
   }
   if (p.axis === 'x' && !p.local) return;

@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@300;400;500&family=Great+Vibes&family=Share+Tech+Mono&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/radio.css?v=655" />
+  <link rel="stylesheet" href="/css/radio.css?v=663" />
   <style>
     html, body {
       margin: 0;
@@ -129,6 +129,42 @@
     #mirrorRoot #monitorHome2Body .monitor-set-ico-btn:active {
       transform: scale(0.97);
     }
+    /* CLOCK: sul telefono c’è più altezza, le anteprime riempiono la lista */
+    #mirrorRoot .clock-theme-list {
+      align-content: stretch !important;
+      grid-auto-rows: minmax(0, 1fr) !important;
+      gap: 12px !important;
+    }
+    #mirrorRoot .clock-theme-item {
+      min-height: 0 !important;
+      height: 100% !important;
+      padding: 12px 14px !important;
+      gap: 16px !important;
+    }
+    #mirrorRoot .clock-theme-preview {
+      width: min(42vw, 168px) !important;
+      height: min(22vw, 96px) !important;
+      border-radius: 10px !important;
+    }
+    #mirrorRoot .clock-theme-preview.is-casio .pv-lcd {
+      font-size: 28px !important;
+    }
+    #mirrorRoot .clock-theme-preview.is-digital .pv-digital {
+      font-size: 26px !important;
+    }
+    #mirrorRoot .clock-theme-preview.is-digital .pv-digital i {
+      font-size: 11px !important;
+    }
+    #mirrorRoot .clock-theme-preview.is-corona .pv-corona-half {
+      width: 92px !important;
+      height: 54px !important;
+    }
+    #mirrorRoot .clock-theme-preview.is-corona b {
+      font-size: 16px !important;
+    }
+    #mirrorRoot .clock-theme-name {
+      font-size: 1.05rem !important;
+    }
     .mirror-wait {
       position: fixed;
       inset: 0;
@@ -144,6 +180,6 @@
 <body>
   <div id="mirrorRoot"></div>
   <div class="mirror-wait" id="mirrorWait">Collegamento alle impostazioni…</div>
-  <script type="module" src="/control/js/mirror.js?v=77"></script>
+  <script type="module" src="/control/js/mirror.js?v=81"></script>
 </body>
 </html>

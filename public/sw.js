@@ -1,12 +1,12 @@
 /* MyTuner — PWA + guardian standby (presenza Connect di backup, non sostituisce la pagina) */
-const CACHE = 'mytuner-fs-v646';
+const CACHE = 'mytuner-fs-v663';
 const ASSETS = [
   '/',
   '/index.html',
   '/css/radio.css',
-  '/css/radio.css?v=655',
+  '/css/radio.css?v=663',
   '/js/main.js',
-  '/js/main.js?v=655',
+  '/js/main.js?v=663',
   '/audio/casio-beep.mp3',
   '/audio/alarm-casio.mp3',
   '/audio/alarm-leggera-musicale.mp3',
@@ -49,7 +49,7 @@ const ASSETS = [
   '/img/skins/classic-7080-thumb.jpg',
   '/img/skins/mini50-thumb.jpg',
   '/js/native-bridge.js',
-  '/js/native-bridge.js?v=655',
+  '/js/native-bridge.js?v=663',
   '/js/vendor/hls.min.js',
   '/fonts/DSEG7Classic-Bold.woff2',
   '/fonts/DSEG7Classic-Bold.woff',
