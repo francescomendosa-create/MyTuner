@@ -60,7 +60,7 @@ const AUDIO_BY_NAME = [
   { re: /^radio\s*kiss\s*kiss$/i, url: 'https://ice07.fluidstream.net/KissKiss.aac' },
   { re: /^radio\s*ibiza$/i, url: 'http://wma08.fluidstream.net:5010/;stream.aac' },
   { re: /^rds(\s*100%?\s*grandi\s*successi)?(\s+social(\s+tv)?)?$|^rds\s*[-–]\s*radio\s*dimensione\s*suono$/i, url: 'https://icstream.rds.radio/rds' },
-  { re: /^rtl\s*102\.?\s*5$/i, url: 'https://stream.rcast.net/210096' },
+  { re: /^rtl\s*102\.?\s*5$/i, url: 'https://streamingv2.shoutcast.com/rtl-1025' },
   { re: /^radio\s*freccia$/i, url: 'https://dd782ed59e2a4e86aabf6fc508674b59.msvdn.net/live/S3160845/0tuSetc8UFkF/playlist_audio.m3u8' },
   /* MP3 Shoutcast: su iOS lo spettro HLS non ha frame MP3; Android ok anche con HLS */
   { re: /^radio\s*zeta$/i, url: 'https://streamingv2.shoutcast.com/radio-zeta' },
@@ -486,7 +486,7 @@ const FALLBACK = {
     { name: 'Radio Kiss Kiss', url: 'https://ice07.fluidstream.net/KissKiss.aac' },
     { name: 'Radio Ibiza', url: 'http://wma08.fluidstream.net:5010/;stream.aac' },
     { name: 'RDS', url: 'https://icstream.rds.radio/rds' },
-    { name: 'RTL 102.5', url: 'https://stream.rcast.net/210096' },
+    { name: 'RTL 102.5', url: 'https://streamingv2.shoutcast.com/rtl-1025' },
     { name: 'Radio Freccia', url: 'https://dd782ed59e2a4e86aabf6fc508674b59.msvdn.net/live/S3160845/0tuSetc8UFkF/playlist_audio.m3u8' },
     { name: 'Radio Zeta', url: 'https://streamingv2.shoutcast.com/radio-zeta' },
     { ...RADIO_MARTE },
