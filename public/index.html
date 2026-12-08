@@ -13,7 +13,7 @@
 <link rel="icon" href="/icons/icon-192.png" type="image/png" sizes="192x192">
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <meta name="application-name" content="MyTuner">
-<link rel="stylesheet" href="css/radio.css?v=579">
+<link rel="stylesheet" href="css/radio.css?v=641">
 <link rel="preload" as="image" href="img/bg/banco-falegname-vuoto.jpg?v=489">
 <link rel="preload" as="image" href="img/bg/banco-falegname-hq.jpg?v=489">
 <link rel="preload" as="image" href="img/bg/banco-falegname-detail-hd.jpg?v=489">
@@ -89,6 +89,21 @@ window.__onGCastApiAvailable = function (isAvailable) {
     <!-- Controlli dedicati Mini Radio 50 -->
     <i class="m50-scale-glow" id="mini50ScaleGlow" aria-hidden="true"></i>
     <i class="m50-signal-led" id="mini50SignalLed" aria-hidden="true" title="Segnale"></i>
+    <div class="m50-mark-lamps" id="mini50MarkLamps" aria-hidden="true">
+      <i class="m50-mark-led"></i>
+      <i class="m50-mark-led"></i>
+      <i class="m50-mark-led"></i>
+      <i class="m50-mark-led"></i>
+      <i class="m50-mark-led"></i>
+      <i class="m50-mark-led"></i>
+      <i class="m50-mark-led"></i>
+      <i class="m50-mark-led"></i>
+      <i class="m50-mark-led"></i>
+      <i class="m50-mark-led"></i>
+      <i class="m50-mark-led"></i>
+      <i class="m50-mark-led"></i>
+      <i class="m50-mark-led"></i>
+    </div>
     <div class="m50-needle-rail" id="mini50NeedleRail" aria-hidden="true">
       <i class="m50-needle" id="mini50Needle" aria-hidden="true"></i>
     </div>
@@ -246,11 +261,11 @@ window.__onGCastApiAvailable = function (isAvailable) {
             <div class="spec-well">
               <div class="bars" id="bars">
                 <div class="spec-pause is-hidden" id="specPause" aria-hidden="true">
-                  <span class="spec-pause-ch" data-i="0">P</span>
-                  <span class="spec-pause-ch" data-i="1">A</span>
-                  <span class="spec-pause-ch" data-i="2">U</span>
-                  <span class="spec-pause-ch" data-i="3">S</span>
-                  <span class="spec-pause-ch" data-i="4">A</span>
+                  <span class="spec-pause-ch" data-i="0"><span class="spec-pause-ch-glyph">P</span><span class="spec-pause-ch-ground" aria-hidden="true">P</span></span>
+                  <span class="spec-pause-ch" data-i="1"><span class="spec-pause-ch-glyph">A</span><span class="spec-pause-ch-ground" aria-hidden="true">A</span></span>
+                  <span class="spec-pause-ch" data-i="2"><span class="spec-pause-ch-glyph">U</span><span class="spec-pause-ch-ground" aria-hidden="true">U</span></span>
+                  <span class="spec-pause-ch" data-i="3"><span class="spec-pause-ch-glyph">S</span><span class="spec-pause-ch-ground" aria-hidden="true">S</span></span>
+                  <span class="spec-pause-ch" data-i="4"><span class="spec-pause-ch-glyph">A</span><span class="spec-pause-ch-ground" aria-hidden="true">A</span></span>
                 </div>
                 <div class="spec-farewell is-hidden" id="specFarewell" aria-hidden="true">
                   <span class="spec-farewell-ch">B</span>
@@ -435,7 +450,7 @@ window.__onGCastApiAvailable = function (isAvailable) {
               <div class="edit-display-title edit-display-page-title">MODIFICA</div>
               <div class="edit-display-section">
                 <div class="edit-display-title">MODIFICA DISPLAY</div>
-                <p class="edit-display-hint" id="editDisplayHint">Attiva solo da Vintage 50: sposta e ridimensiona il riquadro impostazioni.</p>
+                <p class="edit-display-hint" id="editDisplayHint">Su Vintage 50 o Mini 50: sposta e ridimensiona il riquadro impostazioni.</p>
                 <button type="button" class="edit-display-toggle" id="btnEditDisplayToggle" aria-pressed="false">
                   <span class="edit-display-toggle-lab" id="editDisplayToggleLab">ATTIVA</span>
                 </button>
@@ -892,7 +907,7 @@ window.__onGCastApiAvailable = function (isAvailable) {
     <span class="cast-remote-gate-hint">Tocca per scegliere la cassa</span>
   </button>
 </div>
-<script src="js/native-bridge.js?v=579"></script>
-<script type="module" src="js/main.js?v=579"></script>
+<script src="js/native-bridge.js?v=641"></script>
+<script type="module" src="js/main.js?v=641"></script>
 </body>
 </html>

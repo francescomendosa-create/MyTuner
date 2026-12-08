@@ -397,11 +397,16 @@ function paintCastSheet(st) {
   castSheetList.innerHTML = routes.map((r, i) => {
     const sel = Boolean(r.selected) || i === Number(st.castFocus);
     const group = Boolean(r.group);
+    const folder = Boolean(r.folder || r.more || r.back);
     const sub = r.connecting
       ? 'Connessione…'
-      : (r.selected ? 'Selezionato' : (group ? 'Gruppo' : (r.description || 'Chromecast')));
+      : (r.selected
+        ? 'Selezionato'
+        : (folder
+          ? (r.description || (r.back ? 'Indietro' : 'Altre casse'))
+          : (group ? 'Gruppo' : (r.description || 'Chromecast'))));
     /* div (non button): su iOS i button bloccano lo scroll della lista */
-    return `<div class="cast-sheet-item${sel ? ' is-selected' : ''}${group ? ' is-group' : ''}" data-cast-id="${escapeHtml(r.id)}" role="option" aria-selected="${sel ? 'true' : 'false'}" tabindex="0">
+    return `<div class="cast-sheet-item${sel ? ' is-selected' : ''}${group ? ' is-group' : ''}${folder ? ' is-folder' : ''}" data-cast-id="${escapeHtml(r.id)}" role="option" aria-selected="${sel ? 'true' : 'false'}" tabindex="0">
       <span class="cast-sheet-ico" aria-hidden="true"></span>
       <span class="cast-sheet-meta">
         <span class="cast-sheet-name">${escapeHtml(r.name || 'Cast')}</span>

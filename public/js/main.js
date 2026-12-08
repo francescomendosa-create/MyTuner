@@ -1,4 +1,4 @@
-const APP_VERSION = 'v579';
+const APP_VERSION = 'v641';
 /* PROVA Classic 70/80: facciata gameplay live proiettata 3D sul cabinet (false = torna esatto a v446) */
 const CLASSIC_LIVE_FACE_3D = true;
 
@@ -903,12 +903,150 @@ const castUi = {
   routes: [],
   focus: 0,
   remotePaused: false,
-  suppressCarPauseUntil: 0
+  suppressCarPauseUntil: 0,
+  aired: null,
+  endedAt: 0,
+  toggleLockUntil: 0,
+  allRoutes: [],
+  listMode: 'main'
 };
+
+/* In cima all’elenco Cast: Tutta casa + Android (TV). Il resto sotto «Gruppi casse». */
+const CAST_PRIMARY_MATCHERS = [
+  { re: /tutta\s*casa/i, rank: 0, kind: 'speakers' },
+  { re: /\bandroid\b/i, rank: 1, kind: 'tv' }
+];
+
+function castRoutePrimaryMatch(route) {
+  const name = String(route?.name || '');
+  const desc = String(route?.description || '');
+  const blob = `${name} ${desc}`;
+  for (let i = 0; i < CAST_PRIMARY_MATCHERS.length; i += 1) {
+    const m = CAST_PRIMARY_MATCHERS[i];
+    if (m.re.test(name) || (m.kind === 'tv' && m.re.test(blob))) return m;
+  }
+  return null;
+}
+
+function castRoutePrimaryRank(route) {
+  return castRoutePrimaryMatch(route)?.rank ?? -1;
+}
+
+function castRouteIsTv(route) {
+  if (route?.folder) return false;
+  const m = castRoutePrimaryMatch(route);
+  if (m?.kind === 'tv') return true;
+  const blob = `${route?.name || ''} ${route?.description || ''}`.toLowerCase();
+  return /\btv\b/.test(blob) || /android\s*tv/i.test(blob) || /chromecast\s*built/i.test(blob);
+}
+
+function splitCastRoutes(routes) {
+  const list = Array.isArray(routes) ? routes : [];
+  const primary = [];
+  const rest = [];
+  for (let i = 0; i < list.length; i += 1) {
+    const route = list[i];
+    const rank = castRoutePrimaryRank(route);
+    if (rank >= 0) primary.push({ route, rank });
+    else rest.push(route);
+  }
+  primary.sort((a, b) => a.rank - b.rank
+    || String(a.route?.name || '').localeCompare(String(b.route?.name || ''), 'it', { sensitivity: 'base' }));
+  rest.sort((a, b) => {
+    const ga = a?.group ? 0 : 1;
+    const gb = b?.group ? 0 : 1;
+    if (ga !== gb) return ga - gb;
+    return String(a?.name || '').localeCompare(String(b?.name || ''), 'it', { sensitivity: 'base' });
+  });
+  return { primary: primary.map((x) => x.route), rest };
+}
+
+function castVisibleItems() {
+  const { primary, rest } = splitCastRoutes(castUi.allRoutes);
+  if (castUi.listMode === 'more') {
+    return [
+      {
+        id: '__cast_back__',
+        name: 'Principali',
+        description: 'Tutta casa · Android',
+        folder: true,
+        back: true
+      },
+      ...rest
+    ];
+  }
+  const items = [...primary];
+  if (rest.length) {
+    items.push({
+      id: '__cast_more__',
+      name: 'Gruppi casse',
+      description: rest.length === 1 ? '1 altra cassa' : `${rest.length} altre casse`,
+      folder: true,
+      more: true
+    });
+  }
+  return items;
+}
+
+function paintCastListTitle() {
+  const title = document.querySelector('#monitorCast .monitor-cast-title');
+  if (!title) return;
+  title.textContent = castUi.listMode === 'more' ? 'GRUPPI CASSE' : 'CAST';
+}
+
+function rememberCastAir(station, streamUrl = '') {
+  const url = String(streamUrl || station?.url || '').trim();
+  if (!url) return;
+  castUi.aired = {
+    name: station?.name || '',
+    url,
+    freq: Number(station?.freq),
+    band: station?.band || state.band,
+    key: typeof stationKeyOf === 'function' ? (stationKeyOf(station) || '') : ''
+  };
+}
+
+function resolveAiredStation() {
+  const air = castUi.aired;
+  if (!air?.url) return null;
+  const lists = [...(catalog?.fm || []), ...(catalog?.am || [])];
+  let hit = null;
+  if (air.key) hit = lists.find((s) => stationKeyOf(s) === air.key) || null;
+  if (!hit) hit = lists.find((s) => s?.url === air.url) || null;
+  if (!hit && air.name) {
+    const want = String(air.name).toLowerCase();
+    hit = lists.find((s) => String(s?.name || '').toLowerCase() === want) || null;
+  }
+  if (hit) {
+    return {
+      ...hit,
+      url: air.url,
+      freq: Number.isFinite(Number(air.freq)) ? Number(air.freq) : hit.freq,
+      band: air.band || state.band
+    };
+  }
+  return {
+    name: air.name || 'Cast',
+    url: air.url,
+    freq: Number(air.freq),
+    band: air.band || state.band
+  };
+}
 
 const CAST_SPEAKER_SVG = `<svg viewBox="0 0 64 64" focusable="false" aria-hidden="true">
   <path d="M18 26h10l12-10v32L28 38H18z" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linejoin="round"/>
   <path d="M44 24c3.2 3 3.2 13 0 16M50 18c6 6 6 22 0 28" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+</svg>`;
+
+const CAST_TV_SVG = `<svg viewBox="0 0 64 64" focusable="false" aria-hidden="true">
+  <rect x="8" y="12" width="48" height="32" rx="4" fill="none" stroke="currentColor" stroke-width="3.2"/>
+  <path d="M22 52h20M32 44v8" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/>
+</svg>`;
+
+/* Cartella elenco: finestra con righe (non cassa). */
+const CAST_LIST_SVG = `<svg viewBox="0 0 64 64" focusable="false" aria-hidden="true">
+  <rect x="10" y="10" width="44" height="44" rx="6" fill="none" stroke="currentColor" stroke-width="3.2"/>
+  <path d="M20 24h24M20 32h24M20 40h16" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/>
 </svg>`;
 
 /* iOS: Web Audio muore in background. Keepalive muto su <audio> (avviato col gesto),
@@ -1880,6 +2018,18 @@ function createEngine(media) {
   let iosLock = 0;
   let iosSpecUrl = '';
   const iosSources = new Set();
+  /* Spettro durante Cast: decode nello stesso Gain dello spettro, uscita a 0.
+     Non si usa l’<audio> del tablet: quello riprende il gruppo Casa. */
+  let castAbort = null;
+  let castPending = new Uint8Array(0);
+  let castNext = 0;
+  let castSpecActive = false;
+  let castToken = 0;
+  let castDecoder = null;
+  let castUseCodecs = null;
+  let castTimestamp = 0;
+  let castSpecUrl = '';
+  const castSources = new Set();
 
   function prime() {
     if (!eng.ctx) {
@@ -2146,6 +2296,151 @@ function createEngine(media) {
     }
   }
 
+  function stopCastSources() {
+    for (const src of castSources) {
+      try { src.stop(); } catch (e) { /* già fermato */ }
+    }
+    castSources.clear();
+    castNext = 0;
+  }
+
+  function closeCastDecoder() {
+    if (!castDecoder) return;
+    try { castDecoder.close(); } catch (e) { /* ignore */ }
+    castDecoder = null;
+  }
+
+  function stopCastSpectrum() {
+    castSpecActive = false;
+    castToken += 1;
+    castTimestamp = 0;
+    if (castAbort) {
+      try { castAbort.abort(); } catch (e) { /* ignore */ }
+      castAbort = null;
+    }
+    castPending = new Uint8Array(0);
+    castSpecUrl = '';
+    closeCastDecoder();
+    stopCastSources();
+  }
+
+  function scheduleCastBuffer(audioBuf) {
+    if (!eng.ready || !castSpecActive || !audioBuf || audioBuf.length < 32) return;
+    const src = eng.ctx.createBufferSource();
+    src.buffer = audioBuf;
+    src.connect(eng.signal);
+    const now = eng.ctx.currentTime;
+    if (!castNext || castNext < now + 0.03) castNext = now + 0.05;
+    try { src.start(castNext); } catch (e) { return; }
+    castNext += audioBuf.duration;
+    castSources.add(src);
+    src.onended = () => castSources.delete(src);
+  }
+
+  function ensureCastDecoder(sampleRate, channels) {
+    if (castDecoder) return castDecoder;
+    castDecoder = new AudioDecoder({
+      output: (audioData) => {
+        if (!castSpecActive || !eng.ready) {
+          try { audioData.close(); } catch (e) { /* ignore */ }
+          return;
+        }
+        try { scheduleCastBuffer(audioDataToBuffer(eng.ctx, audioData)); } catch (e) {
+          try { audioData.close(); } catch (err) { /* ignore */ }
+        }
+      },
+      error: () => {}
+    });
+    castDecoder.configure({
+      codec: 'mp3',
+      sampleRate: sampleRate || 44100,
+      numberOfChannels: channels || 2
+    });
+    return castDecoder;
+  }
+
+  async function decodeCastChunk(chunk) {
+    if (castUseCodecs == null) castUseCodecs = await canUseMp3AudioDecoder();
+    if (castUseCodecs) {
+      ensureCastDecoder(chunk.sampleRate, chunk.channels);
+      let offset = 0;
+      while (offset + 4 < chunk.bytes.length) {
+        const h = mp3HeaderAt(chunk.bytes, offset);
+        if (!h || offset + h.length > chunk.bytes.length) break;
+        const data = chunk.bytes.subarray(offset, offset + h.length).slice().buffer;
+        const samples = h.layer === 1 ? 384 : 1152;
+        const duration = Math.floor((samples * 1_000_000) / h.sampleRate);
+        try {
+          castDecoder.decode(new EncodedAudioChunk({
+            type: 'key',
+            timestamp: castTimestamp,
+            duration,
+            data
+          }));
+        } catch (e) { break; }
+        castTimestamp += duration;
+        offset += h.length;
+      }
+      return;
+    }
+    scheduleCastBuffer(await eng.ctx.decodeAudioData(chunk.bytes.slice().buffer));
+  }
+
+  async function pumpCastSpectrum(url, token) {
+    try {
+      const res = await fetch(hubUrl(`/stream?u=${encodeURIComponent(url)}`), {
+        signal: castAbort.signal,
+        cache: 'no-store',
+        credentials: 'omit',
+        headers: { Accept: 'audio/*,*/*;q=0.9' }
+      });
+      if (!res.ok || !res.body) return;
+      const reader = res.body.getReader();
+      while (castSpecActive && token === castToken) {
+        while (castSpecActive && token === castToken && castNext - eng.ctx.currentTime > 1.2) {
+          await sleep(80);
+        }
+        if (!castSpecActive || token !== castToken) break;
+        const { done, value } = await reader.read();
+        if (done) break;
+        castPending = concatBytes(castPending, value);
+        let guard = 0;
+        const primed = castNext > eng.ctx.currentTime + 0.2;
+        while (castSpecActive && token === castToken && guard < (primed ? 2 : 3)) {
+          guard += 1;
+          if (primed && castNext - eng.ctx.currentTime > 0.65) break;
+          const chunk = takeMp3Chunk(castPending, primed ? 10 : 4, primed ? 20 : 8);
+          if (!chunk) {
+            if (castPending.length > 280 * 1024) {
+              const again = findMp3Frame(castPending, 1);
+              castPending = again ? castPending.subarray(again.index) : castPending.subarray(castPending.length >> 1);
+            }
+            break;
+          }
+          castPending = chunk.rest.length ? chunk.rest.slice() : new Uint8Array(0);
+          try { await decodeCastChunk(chunk); } catch (e) { /* prossimo blocco */ }
+        }
+      }
+    } catch (e) {
+      if (e?.name === 'AbortError') return;
+    }
+  }
+
+  function startCastSpectrum(url) {
+    if (!url || isIOS) return;
+    if (castSpecActive && castSpecUrl === url) return;
+    stopCastSpectrum();
+    castSpecUrl = url;
+    castSpecActive = true;
+    castAbort = new AbortController();
+    const token = ++castToken;
+    if (eng.ctx?.state === 'suspended' || eng.ctx?.state === 'interrupted') {
+      eng.ctx.resume().catch(() => {});
+    }
+    try { setMix(1, 0); } catch (e) { /* ignore */ }
+    pumpCastSpectrum(url, token);
+  }
+
   function startIosSpectrum(url) {
     if (!url || !isIOS) return;
     if (iosSpecActive && iosSpecUrl === url) return;
@@ -2188,14 +2483,18 @@ function createEngine(media) {
       routeMode();
     },
     setMix,
+    startCastSpectrum,
+    stopCastSpectrum,
     play(url) {
       if (!url) return;
       ensure();
       eng.blocked = false;
       if (castUi.casting) {
-        /* Cassa subito. Lo spettro usa lo stesso elemento, in silenzio, senza pause():
-           la pausa verrebbe inoltrata alle Google. */
-        syncCastMedia(true);
+        /* Cassa: stesso URL passato a play (la stazione scelta), non un remap parallelo. */
+        const air = state.locked && state.locked.url === url
+          ? state.locked
+          : (state.locked || { name: '', url });
+        syncCastMedia(true, { station: air, url });
         if (isIOS) {
           stopIosSpectrum();
           eng.currentUrl = url;
@@ -2252,8 +2551,12 @@ function createEngine(media) {
         warmIosMediaKeepalive(url);
         return;
       }
-      /* Stessa URL già aperta (anche in buffering): non resettare src */
-      if (eng.currentUrl === url) {
+      /* Stessa URL già aperta (anche in buffering): non resettare src.
+         In Cast l’elemento resta sulla stazione vecchia: se src non coincide, ricarica. */
+      const wantSrc = hubUrl(`/stream?u=${encodeURIComponent(url)}`);
+      const haveSrc = media.getAttribute('src') || '';
+      const srcOk = haveSrc === wantSrc || haveSrc.includes(encodeURIComponent(url));
+      if (eng.currentUrl === url && srcOk) {
         if (eng.ctx.state === 'suspended') eng.ctx.resume().catch(() => {});
         media.muted = false;
         media.volume = 1;
@@ -3622,7 +3925,8 @@ function followTune(dragging) {
     paintStation();
     /* Dial mentre Cast è attivo: aggiorna TV/radio se la stazione cambia */
     if (next && next !== prevLocked && state.power && !state.stopped) {
-      try { syncCastMedia(true); } catch (_) { /* ignore */ }
+      try { syncCastMedia(true, { station: next, url: next.url }); } catch (_) { /* ignore */ }
+      if (!castUi.remotePaused && next.url) feedCastSpectrum(next.url);
     }
     return;
   }
@@ -3729,6 +4033,7 @@ function catchStation(station) {
     engine.play(station.url);
     engine.setMix(1, 0);
     paintStation();
+    try { syncCastMedia(true, { station, url: station.url }); } catch (_) { /* ignore */ }
     return;
   }
   state.locked = station;
@@ -3757,13 +4062,25 @@ function streamAbsolute(url) {
   return hubUrl(`/stream?u=${encodeURIComponent(url)}`);
 }
 
-/* Cast: URL diretto alla cassa/TV (niente hop Worker = più veloce). Proxy solo se URL non valido. */
-function castContentUrl(url) {
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') return parsed.href;
-  } catch (e) { /* ignore */ }
-  return streamAbsolute(url);
+/* Cast audio: SEMPRE lo stesso proxy della radio (URL assoluto).
+   URL Icecast/HLS diretti sulla Default Media Receiver spesso restano su un pezzo
+   ripetuto o su un flusso vecchio — non è lo stream live del tablet. */
+function castStreamAbsolute(url) {
+  const raw = String(url || '').trim();
+  if (!raw) return '';
+  return `${HUB_ORIGIN}/stream?u=${encodeURIComponent(raw)}`;
+}
+
+function castContentUrl(url, opts = {}) {
+  const raw = String(url || '').trim();
+  if (!raw) return '';
+  if (opts.video) {
+    try {
+      const parsed = new URL(raw);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') return parsed.href;
+    } catch (e) { /* ignore */ }
+  }
+  return castStreamAbsolute(raw);
 }
 
 function guessCastContentType(url, isVideo = false) {
@@ -3778,26 +4095,29 @@ function guessCastContentType(url, isVideo = false) {
   return isVideo ? 'application/x-mpegURL' : 'audio/mpeg';
 }
 
-/** In TV: stream video HLS sulla TV Cast; in RADIO: audio. */
-function castMediaPayload(station) {
-  const st = withVideo(station) || station;
+/** In TV: HLS diretto; in RADIO: stesso /stream?u= della radio (proxy Worker). */
+function castMediaPayload(station, streamUrl = '') {
+  const st = station || {};
   const wantVideo = isTvMode();
-  const videoUrl = wantVideo ? stationVideoUrl(st) : '';
+  const enriched = withVideo(st) || st;
+  const videoUrl = wantVideo ? stationVideoUrl(enriched) : '';
   if (videoUrl) {
-    const url = castContentUrl(videoUrl);
+    const url = castContentUrl(videoUrl, { video: true });
+    const audioRaw = String(streamUrl || st.url || '').trim();
     return {
       url,
       contentType: guessCastContentType(url, true),
       isVideo: true,
       title: st.name || 'MyTuner',
       image: logoUrlForStation(st) || undefined,
-      audioFallbackUrl: castContentUrl(st.url)
+      audioFallbackUrl: audioRaw ? castStreamAbsolute(audioRaw) : ''
     };
   }
-  const url = castContentUrl(st.url);
+  const raw = String(streamUrl || st.url || '').trim();
+  const url = raw ? castStreamAbsolute(raw) : '';
   return {
     url,
-    contentType: guessCastContentType(url, false),
+    contentType: 'audio/mpeg',
     isVideo: false,
     title: st.name || 'MyTuner',
     image: logoUrlForStation(st) || undefined,
@@ -3817,12 +4137,13 @@ function muteTabletAudio(on) {
   }
 }
 
-/* Dopo Cast OFF: audio sul tablet subito (stream spesso già caldo e muto) */
+/* Dopo Cast OFF: stessa stazione che stava sulle Google Home */
 function resumeTabletAfterCast() {
   castUi.contentUrl = '';
   castUi.loading = false;
   castUi.remotePaused = false;
   castUi.suppressCarPauseUntil = 0;
+  try { engine.stopCastSpectrum(); } catch (e) { /* ignore */ }
   castUi.loadSeq += 1;
   clearCastSpecDelay();
   castSpecDelay.wasCasting = false;
@@ -3837,6 +4158,7 @@ function resumeTabletAfterCast() {
     try { leaveIosBackgroundAudio(); } catch (e) { /* ignore */ }
   }
   if (!state.power || state.stopped) {
+    castUi.aired = null;
     updateMediaSession();
     return;
   }
@@ -3846,30 +4168,23 @@ function resumeTabletAfterCast() {
   try { engine.setMix(1, 0); } catch (e) { /* ignore */ }
   engine.setVolume(state.volume / 10);
   engine.setTone(state.bass, state.treble);
-  const station = state.locked || nearest().station;
-  const nearOk = station && lockOf(Math.abs(station.freq - currentFreq())) > 0.35;
-  if (nearOk) {
-    state.locked = station;
-    /* Stesso URL: riparti subito; se paused/blocked forza play */
-    if (engine.currentUrl === station.url) {
-      engine.setMix(1, 0);
-      audio.muted = false;
-      audio.volume = 1;
-      if (engine.ready) engine.setVolume(state.volume / 10);
-      if (audio.paused || engine.blocked) {
-        try {
-          const pending = audio.play();
-          if (pending) pending.catch(() => { engine.play(station.url); });
-        } catch (e) {
-          try { engine.play(station.url); } catch (e2) { /* ignore */ }
-        }
-      }
-      paintStation();
-      updateMediaSession();
-      return;
+  const station = resolveAiredStation() || state.locked || nearest().station;
+  castUi.aired = null;
+  if (station?.url) {
+    if (station.band === 'am' || station.band === 'fm') state.band = station.band;
+    if (Number.isFinite(Number(station.freq))) {
+      if (state.band === 'fm') state.fm = Number(station.freq);
+      else state.am = Number(station.freq);
     }
+    state.locked = station;
+    state.stopped = false;
+    radio?.classList.remove('is-stopped');
+    paintTransport();
+    paintDial();
     paintStation();
-    catchStation(station);
+    try { catchStation(station); } catch (e) {
+      try { engine.play(station.url); } catch (e2) { /* ignore */ }
+    }
   } else {
     settleTune();
   }
@@ -3953,22 +4268,34 @@ function buildWebCastLoadRequest(payload) {
   return new chrome.cast.media.LoadRequest(mediaInfo);
 }
 
-async function syncNativeCastMedia(force = false) {
+function castContentKey(station, payload) {
+  const who = stationKeyOf(station) || station?.name || station?.url || '';
+  return `${payload.isVideo ? 'v' : 'a'}|${who}|${payload.url || ''}`;
+}
+
+async function syncNativeCastMedia(force = false, opts = {}) {
   if (!castUi.native || !castUi.casting || !state.power || state.stopped) return;
-  const station = state.locked || nearest().station;
+  const station = opts.station || state.locked || nearest().station;
   if (!station) {
     flash('NO SIGNAL', true);
     return;
   }
-  const payload = castMediaPayload(station);
-  const contentKey = `${payload.isVideo ? 'v' : 'a'}|${payload.url}`;
+  const streamUrl = opts.url || station.url || '';
+  const payload = castMediaPayload(station, streamUrl);
+  if (!payload.url) {
+    flash('NO SIGNAL', true);
+    return;
+  }
+  const contentKey = castContentKey(station, payload);
   /* Stesso contenuto già sul receiver / già in load: non rilanciare */
   if (castUi.contentUrl === contentKey || (castUi.loading && castUi.pendingKey === contentKey)) {
+    rememberCastAir(station, streamUrl);
     muteTabletAudio(true);
     setCastVolume(state.volume / 10);
     return;
   }
   if (castUi.loading && !force) return;
+  rememberCastAir(station, streamUrl);
   const seq = ++castUi.loadSeq;
   castUi.loading = true;
   castUi.pendingKey = contentKey;
@@ -3977,7 +4304,7 @@ async function syncNativeCastMedia(force = false) {
     await window.MyTunerNative.castLoadMedia({
       url: payload.url,
       title: payload.title,
-      contentType: payload.contentType,
+      contentType: payload.contentType || 'audio/mpeg',
       mediaKind: payload.isVideo ? 'video' : 'audio',
       image: payload.image
     });
@@ -3988,40 +4315,24 @@ async function syncNativeCastMedia(force = false) {
     flash(payload.isVideo ? `CAST TV  ${station.name}` : `CAST  ${station.name}`, true);
   } catch (e) {
     if (seq !== castUi.loadSeq) return;
-    /* Video Cast fallito → prova audio della stessa stazione. */
+    /* Video Cast fallito → prova audio della stessa stazione (sempre via proxy). */
     if (payload.isVideo && payload.audioFallbackUrl) {
       try {
         await window.MyTunerNative.castLoadMedia({
           url: payload.audioFallbackUrl,
           title: payload.title,
-          contentType: guessCastContentType(payload.audioFallbackUrl, false),
+          contentType: 'audio/mpeg',
           mediaKind: 'audio',
           image: payload.image
         });
         if (seq !== castUi.loadSeq) return;
-        castUi.contentUrl = `a|${payload.audioFallbackUrl}`;
+        castUi.contentUrl = castContentKey(station, { isVideo: false, url: payload.audioFallbackUrl });
+        rememberCastAir(station, streamUrl || station.url);
         muteTabletAudio(true);
         setCastVolume(state.volume / 10);
         flash(`CAST AUDIO  ${station.name}`, true);
         return;
       } catch (eVid) { /* fall through */ }
-    }
-    if (payload.url !== streamAbsolute(station.url)) {
-      try {
-        const proxyUrl = streamAbsolute(station.url);
-        await window.MyTunerNative.castLoadMedia({
-          url: proxyUrl,
-          title: payload.title,
-          contentType: 'audio/mpeg',
-          mediaKind: 'audio'
-        });
-        if (seq !== castUi.loadSeq) return;
-        castUi.contentUrl = `a|${proxyUrl}`;
-        muteTabletAudio(true);
-        setCastVolume(state.volume / 10);
-        flash(`CAST  ${station.name}`, true);
-        return;
-      } catch (e2) { /* fall through */ }
     }
     flash('CAST FAIL', true);
   } finally {
@@ -4029,28 +4340,35 @@ async function syncNativeCastMedia(force = false) {
   }
 }
 
-async function syncCastMedia(force = false) {
+async function syncCastMedia(force = false, opts = {}) {
   if (castUi.native) {
-    await syncNativeCastMedia(force);
+    await syncNativeCastMedia(force, opts);
     return;
   }
   const session = window.cast?.framework?.CastContext?.getInstance()?.getCurrentSession?.();
   if (!session || !state.power || state.stopped) return;
-  const station = state.locked || nearest().station;
+  const station = opts.station || state.locked || nearest().station;
   if (!station) {
     flash('NO SIGNAL', true);
     return;
   }
-  const payload = castMediaPayload(station);
-  const contentKey = `${payload.isVideo ? 'v' : 'a'}|${payload.url}`;
+  const streamUrl = opts.url || station.url || '';
+  const payload = castMediaPayload(station, streamUrl);
+  if (!payload.url) {
+    flash('NO SIGNAL', true);
+    return;
+  }
+  const contentKey = castContentKey(station, payload);
   /* Stesso contenuto già sul receiver / già in load: non rilanciare */
   if ((castUi.contentUrl === contentKey && session.getMediaSession())
     || (castUi.loading && castUi.pendingKey === contentKey)) {
+    rememberCastAir(station, streamUrl);
     muteTabletAudio(true);
     setCastVolume(state.volume / 10);
     return;
   }
   if (castUi.loading && !force) return;
+  rememberCastAir(station, streamUrl);
   const seq = ++castUi.loadSeq;
   castUi.loading = true;
   castUi.pendingKey = contentKey;
@@ -4065,41 +4383,24 @@ async function syncCastMedia(force = false) {
     flash(payload.isVideo ? `CAST TV  ${station.name}` : `CAST  ${station.name}`, true);
   } catch (e) {
     if (seq !== castUi.loadSeq) return;
-    /* Video Cast fallito → prova audio della stessa stazione. */
+    /* Video Cast fallito → prova audio stesso proxy della radio. */
     if (payload.isVideo && payload.audioFallbackUrl) {
       try {
         const audioPayload = {
           url: payload.audioFallbackUrl,
-          contentType: guessCastContentType(payload.audioFallbackUrl, false),
+          contentType: 'audio/mpeg',
           isVideo: false,
           title: payload.title
         };
         await session.loadMedia(buildWebCastLoadRequest(audioPayload));
         if (seq !== castUi.loadSeq) return;
-        castUi.contentUrl = `a|${payload.audioFallbackUrl}`;
+        castUi.contentUrl = castContentKey(station, { isVideo: false, url: payload.audioFallbackUrl });
+        rememberCastAir(station, streamUrl || station.url);
         muteTabletAudio(true);
         setCastVolume(state.volume / 10);
         flash(`CAST AUDIO  ${station.name}`, true);
         return;
       } catch (eVid) { /* fall through */ }
-    }
-    /* Fallback: proxy Worker se l’URL diretto non va */
-    if (payload.url !== streamAbsolute(station.url)) {
-      try {
-        const proxyUrl = streamAbsolute(station.url);
-        const mediaInfo = new chrome.cast.media.MediaInfo(proxyUrl, 'audio/mpeg');
-        mediaInfo.streamType = chrome.cast.media.StreamType.LIVE;
-        mediaInfo.metadata = new chrome.cast.media.MusicTrackMediaMetadata();
-        mediaInfo.metadata.title = station.name;
-        mediaInfo.metadata.artist = 'MyTuner';
-        await session.loadMedia(new chrome.cast.media.LoadRequest(mediaInfo));
-        if (seq !== castUi.loadSeq) return;
-        castUi.contentUrl = `a|${proxyUrl}`;
-        muteTabletAudio(true);
-        setCastVolume(state.volume / 10);
-        flash(`CAST  ${station.name}`, true);
-        return;
-      } catch (e2) { /* fall through */ }
     }
     flash('CAST FAIL', true);
   } finally {
@@ -4138,11 +4439,15 @@ function paintCastFocus() {
 }
 
 function paintCastRoutes(routes) {
-  castUi.routes = Array.isArray(routes) ? routes : [];
+  if (Array.isArray(routes)) castUi.allRoutes = routes;
+  if (!castUi.allRoutes.length) castUi.listMode = 'main';
+  const visible = castVisibleItems();
+  castUi.routes = visible;
   const list = document.getElementById('monitorCastList');
   const empty = document.getElementById('monitorCastEmpty');
+  paintCastListTitle();
   if (!list) return;
-  if (!castUi.routes.length) {
+  if (!visible.length) {
     list.innerHTML = '';
     empty?.classList.remove('is-hidden');
     if (empty) empty.textContent = 'Cerca dispositivi…';
@@ -4150,17 +4455,32 @@ function paintCastRoutes(routes) {
     return;
   }
   empty?.classList.add('is-hidden');
-  if (castUi.focus >= castUi.routes.length) castUi.focus = 0;
-  list.innerHTML = castUi.routes.map((r, i) => {
+  if (castUi.focus >= visible.length) castUi.focus = 0;
+  list.innerHTML = visible.map((r, i) => {
     const name = String(r?.name || 'Cast').replace(/[<>&"]/g, '');
-    const sub = r?.connecting ? 'Connessione…' : (r?.selected ? 'Selezionato' : (r?.description || 'Chromecast'));
+    let sub = 'Chromecast';
+    if (r?.folder) sub = String(r.description || (r.back ? 'Indietro' : 'Altre casse'));
+    else if (r?.connecting) sub = 'Connessione…';
+    else if (r?.selected) sub = 'Selezionato';
+    else if (r?.group) sub = 'Gruppo';
+    else if (r?.description) sub = String(r.description);
     const subSafe = String(sub).replace(/[<>&"]/g, '');
     const sel = i === castUi.focus ? ' is-selected' : '';
-    return `<button type="button" class="monitor-cast-item${sel}" data-cast-id="${String(r.id || '').replace(/"/g, '')}" role="option" aria-selected="${i === castUi.focus ? 'true' : 'false'}">
-      <span class="monitor-cast-ico">${CAST_SPEAKER_SVG}</span>
+    const folder = r?.folder ? ' is-folder' : '';
+    const primary = !r?.folder && castRoutePrimaryRank(r) >= 0 ? ' is-primary' : '';
+    const isTv = !r?.folder && castRouteIsTv(r);
+    const tv = isTv ? ' is-tv' : '';
+    const ico = r?.folder ? CAST_LIST_SVG : (isTv ? CAST_TV_SVG : CAST_SPEAKER_SVG);
+    const label = isTv && /^android\b/i.test(name) ? 'Android TV' : name;
+    const labelSafe = String(label).replace(/[<>&"]/g, '');
+    const subShow = isTv && !r?.connecting && !r?.selected
+      ? 'TV'
+      : subSafe;
+    return `<button type="button" class="monitor-cast-item${sel}${folder}${primary}${tv}" data-cast-id="${String(r.id || '').replace(/"/g, '')}" data-cast-folder="${r?.more ? 'more' : (r?.back ? 'back' : '')}" role="option" aria-selected="${i === castUi.focus ? 'true' : 'false'}">
+      <span class="monitor-cast-ico">${ico}</span>
       <span class="monitor-cast-meta">
-        <span class="monitor-cast-name">${name}</span>
-        <span class="monitor-cast-sub">${subSafe}</span>
+        <span class="monitor-cast-name">${labelSafe}</span>
+        <span class="monitor-cast-sub">${subShow}</span>
       </span>
     </button>`;
   }).join('');
@@ -4178,6 +4498,40 @@ async function refreshCastRoutes() {
   }
 }
 
+function warmCastDiscovery() {
+  if (!castUi.native) return;
+  try {
+    window.MyTunerNative?.castStartScan?.().then((res) => {
+      if (Array.isArray(res?.routes)) {
+        castUi.allRoutes = res.routes;
+        if (isCastPickerOpen()) paintCastRoutes(res.routes);
+      }
+    }).catch(() => {});
+  } catch (e) { /* ignore */ }
+}
+
+function resetCastUiAfterEnd() {
+  castUi.casting = false;
+  castUi.pending = false;
+  castUi.arming = false;
+  castUi.loading = false;
+  castUi.pendingKey = '';
+  castUi.contentUrl = '';
+  castUi.remotePaused = false;
+  castUi.suppressCarPauseUntil = 0;
+  castUi.loadSeq += 1;
+  castUi.pickerOpen = false;
+  castUi.listMode = 'main';
+  castUi.focus = 0;
+  castUi.endedAt = performance.now();
+  const panel = document.getElementById('monitorCast');
+  panel?.classList.add('is-hidden');
+  try { window.MyTunerNative?.castStopScan?.(); } catch (e) { /* ignore */ }
+  /* Subito dopo lo stacco riparti lo scan in background: al prossimo CAST la lista è pronta. */
+  window.setTimeout(warmCastDiscovery, 180);
+  paintCast();
+}
+
 function openCastPicker(on) {
   const panel = document.getElementById('monitorCast');
   if (!panel) return;
@@ -4187,13 +4541,18 @@ function openCastPicker(on) {
     panel.classList.remove('is-hidden');
     castUi.pickerOpen = true;
     castUi.arming = true;
+    castUi.endedAt = 0;
+    castUi.listMode = 'main';
     castUi.focus = 0;
     paintCast();
-    paintCastRoutes(castUi.routes);
+    paintCastRoutes(castUi.allRoutes);
     window.MyTunerNative?.castStartScan?.().then((res) => {
       if (res?.routes) paintCastRoutes(res.routes);
       else refreshCastRoutes();
     }).catch(() => refreshCastRoutes());
+    window.setTimeout(() => {
+      if (isCastPickerOpen()) refreshCastRoutes();
+    }, 450);
   } else {
     panel.classList.add('is-hidden');
     castUi.pickerOpen = false;
@@ -4215,11 +4574,31 @@ function castPickerNav(dir) {
   scheduleRemoteState();
 }
 
+function castPickerOpenFolder(kind) {
+  if (kind === 'more') {
+    castUi.listMode = 'more';
+    castUi.focus = 0;
+    paintCastRoutes();
+    return true;
+  }
+  if (kind === 'back') {
+    castUi.listMode = 'main';
+    castUi.focus = 0;
+    paintCastRoutes();
+    return true;
+  }
+  return false;
+}
+
 async function castPickerEnter() {
   if (!isCastPickerOpen()) return;
   const route = castUi.routes[castUi.focus];
   if (!route?.id) {
     flash('NO DEVICE', true);
+    return;
+  }
+  if (route.folder || route.more || route.back) {
+    castPickerOpenFolder(route.more ? 'more' : 'back');
     return;
   }
   await castPickerSelectRoute(route);
@@ -4232,7 +4611,24 @@ async function castPickerSelectById(id) {
     return;
   }
   if (!isCastPickerOpen()) openCastPicker(true);
-  const idx = castUi.routes.findIndex((r) => String(r?.id || '') === want);
+  if (want === '__cast_more__') {
+    castPickerOpenFolder('more');
+    return;
+  }
+  if (want === '__cast_back__') {
+    castPickerOpenFolder('back');
+    return;
+  }
+  /* Cerca anche nelle casse nascoste sotto «Gruppi casse». */
+  let idx = castUi.routes.findIndex((r) => String(r?.id || '') === want);
+  if (idx < 0) {
+    const buried = castUi.allRoutes.find((r) => String(r?.id || '') === want);
+    if (buried) {
+      castUi.listMode = castRoutePrimaryRank(buried) >= 0 ? 'main' : 'more';
+      paintCastRoutes();
+      idx = castUi.routes.findIndex((r) => String(r?.id || '') === want);
+    }
+  }
   if (idx < 0) {
     flash('NO DEVICE', true);
     scheduleRemoteState();
@@ -4297,16 +4693,9 @@ function openCastFromRemote() {
 
 async function toggleNativeCast() {
   /* Secondo CAST: spegni se in cast, oppure chiudi lista */
-  if (castUi.casting) {
-    castUi.pending = false;
-    castUi.arming = false;
-    castUi.contentUrl = '';
-    castUi.loadSeq += 1;
-    castUi.loading = false;
-    castUi.casting = false;
-    openCastPicker(false);
+  if (castUi.casting || (castUi.pending && !isCastPickerOpen() && !castUi.pickerOpen)) {
     showCastRemoteGate(false);
-    paintCast();
+    resetCastUiAfterEnd();
     /* Tablet SUBITO; endSession cassa in background (niente await) */
     resumeTabletAfterCast();
     flash('CAST OFF', true);
@@ -4314,7 +4703,9 @@ async function toggleNativeCast() {
     try { window.MyTunerNative.castEndSession(); } catch (e) { /* ignore */ }
     return;
   }
-  if (isCastPickerOpen()) {
+  /* Dopo lo stacco il pannello può restare “aperto” a vuoto: non chiuderlo al primo tap. */
+  const justEnded = castUi.endedAt > 0 && (performance.now() - castUi.endedAt) < 1600;
+  if (isCastPickerOpen() && !justEnded) {
     openCastPicker(false);
     castUi.pending = false;
     flash('CAST', true);
@@ -4327,7 +4718,7 @@ async function toggleNativeCast() {
     flash('ACCENDI RADIO', true);
     return;
   }
-  if (!state.locked && !nearest().station) {
+  if (!state.locked && !castUi.aired?.url && !nearest().station) {
     castUi.arming = false;
     showCastRemoteGate(false);
     paintCast();
@@ -4345,6 +4736,9 @@ async function toggleCast() {
     showCastRemoteGate(false);
     return;
   }
+  const now = performance.now();
+  if (now < castUi.toggleLockUntil) return;
+  castUi.toggleLockUntil = now + 380;
   if (castUi.native && castUi.ready) {
     await toggleNativeCast();
     return;
@@ -4555,11 +4949,11 @@ function settleTune() {
     /* Se l’URL Cast è cambiato (o un load è ancora in corso), forza il reload */
     let forceCast = false;
     if (state.locked) {
-      const payload = castMediaPayload(state.locked);
-      const key = `${payload.isVideo ? 'v' : 'a'}|${payload.url}`;
-      forceCast = key !== castUi.contentUrl;
+      const payload = castMediaPayload(state.locked, state.locked.url);
+      forceCast = castContentKey(state.locked, payload) !== castUi.contentUrl;
     }
-    syncCastMedia(forceCast);
+    syncCastMedia(forceCast, state.locked ? { station: state.locked, url: state.locked.url } : {});
+    if (state.locked?.url && !castUi.remotePaused) feedCastSpectrum(state.locked.url);
     persistFace();
     return;
   }
@@ -5380,23 +5774,37 @@ function toggleStop() {
     state.locked = null;
     resetSpecPauseWord();
     pauseWordActive = true;
+    armSpecPauseFx();
     clearIosBackgroundAudio();
     engine.silence();
     engine.pause();
     if (castUi.casting) {
+      castUi.remotePaused = true;
+      try { engine.stopCastSpectrum(); } catch (e) { /* ignore */ }
+      try { window.MyTunerNative?.castPause?.(); } catch (e) { /* ignore */ }
       try {
-        const media = cast.framework.CastContext.getInstance().getCurrentSession()?.getMediaSession();
-        media?.stop();
+        window.cast?.framework?.CastContext?.getInstance?.()?.getCurrentSession?.()?.getMediaSession?.()?.pause();
       } catch (e) { /* ignore */ }
     }
     paintStation();
     updateMediaSession();
+    if (bgThemeId === 'ballo-salotto-out') {
+      try { pauseSceneVideoBg(); } catch (e) { /* ignore */ }
+    }
     return;
   }
-  resetSpecPauseWord();
+  beginSpecPauseExit();
+  try { resumeSceneVideoBg(); } catch (e) { /* ignore */ }
   armMediaPlaybackSession();
-  if (castUi.casting) syncCastMedia(true);
-  else settleTune();
+  if (castUi.casting) {
+    castUi.remotePaused = false;
+    try { window.MyTunerNative?.castPlay?.(); } catch (e) { /* ignore */ }
+    try {
+      window.cast?.framework?.CastContext?.getInstance?.()?.getCurrentSession?.()?.getMediaSession?.()?.play();
+    } catch (e) { /* ignore */ }
+    syncCastMedia(true);
+    armCastLocalSpectrum();
+  } else settleTune();
   updateMediaSession();
 }
 
@@ -5662,12 +6070,13 @@ function bandEnergy(bins, hz, sampleRate) {
 
 const rawLevels = new Float32Array(SPEC.length);
 /* In Cast lo stream locale è avanti rispetto alla cassa: ritarda solo il paint dello spettro. */
-const CAST_SPEC_DELAY_MS = 2000;
 const CAST_SPEC_Q_MAX = 180;
 const castSpecDelay = {
   q: [],
   wasCasting: false,
-  lastKeepAliveAt: 0
+  lastKeepAliveAt: 0,
+  /* Quanto la cassa è dietro lo stream: si aggiorna quando le Home partono. */
+  lagMs: 700
 };
 
 function clearCastSpecDelay() {
@@ -5680,7 +6089,7 @@ function pushCastSpecSample(now, levels, frameMax) {
   copy.set(levels);
   castSpecDelay.q.push({ t, levels: copy, frameMax });
   while (castSpecDelay.q.length > CAST_SPEC_Q_MAX) castSpecDelay.q.shift();
-  const keepFrom = t - CAST_SPEC_DELAY_MS - 600;
+  const keepFrom = t - castSpecDelay.lagMs - 600;
   while (castSpecDelay.q.length > 2 && castSpecDelay.q[0].t < keepFrom) {
     castSpecDelay.q.shift();
   }
@@ -5688,7 +6097,7 @@ function pushCastSpecSample(now, levels, frameMax) {
 
 function takeCastSpecDelayed(now) {
   const t = Number.isFinite(now) ? now : performance.now();
-  const target = t - CAST_SPEC_DELAY_MS;
+  const target = t - castSpecDelay.lagMs;
   const q = castSpecDelay.q;
   if (!q.length) return null;
   let best = null;
@@ -5703,37 +6112,36 @@ function takeCastSpecDelayed(now) {
   return best || q[0];
 }
 
-/* Non riaccendere l’audio del tablet durante il Cast: stacca il gruppo Casa. */
+/* Non riaccendere l’<audio> del tablet durante il Cast: stacca il gruppo Casa. */
 function playMutedLocalForCast() {}
 
-function keepCastSpectrumAlive() {}
+function keepCastSpectrumAlive() {
+  if (!castUi.casting || !state.power || state.stopped || castUi.remotePaused || isIOS) return;
+  const station = state.locked || nearest().station;
+  const url = station?.url || engine.currentUrl;
+  if (!url) return;
+  try {
+    if (engine.ctx?.state === 'suspended' || engine.ctx?.state === 'interrupted') {
+      engine.ctx.resume().catch(() => {});
+    }
+  } catch (e) { /* ignore */ }
+  try { engine.setVolume(0); } catch (e) { /* ignore */ }
+  try { engine.startCastSpectrum(url); } catch (e) { /* ignore */ }
+}
 
-/* Spettro in Cast: lo stream locale resta acceso solo per l’Analyser.
-   Altoparlante spento dal Gain. Nessuna pause(), altrimenti la cassa si ferma. */
+/* Spettro in Cast: decode nel grafo già esistente, Gain a 0. L’<audio> del tablet resta fermo. */
 function feedCastSpectrum(url) {
   if (!url || isIOS || !castUi.casting || castUi.remotePaused || state.stopped) return;
   try { engine.start(); } catch (e) { /* ignore */ }
   try { engine.setMix(1, 0); } catch (e) { /* ignore */ }
   try { engine.setVolume(0); } catch (e) { /* ignore */ }
-  audio.muted = false;
-  audio.volume = 1;
-  const src = hubUrl(`/stream?u=${encodeURIComponent(url)}`);
-  const have = audio.getAttribute('src') || '';
-  if (!have.endsWith(encodeURIComponent(url)) && have !== src) {
-    try { audio.src = src; } catch (e) { /* ignore */ }
-  }
-  if (audio.paused || audio.readyState < 2 || audio.error) {
-    const pending = audio.play();
-    if (pending) {
-      pending.then(() => {
-        if (!castUi.casting || castUi.remotePaused) return;
-        audio.muted = false;
-        audio.volume = 1;
-        try { engine.setVolume(0); } catch (e) { /* ignore */ }
-        try { engine.setMix(1, 0); } catch (e) { /* ignore */ }
-      }).catch(() => {});
-    }
-  }
+  /* Non chiamare audio.pause(): il sistema lo inoltra alla cassa e le Home restano in silenzio. */
+  try {
+    audio.muted = true;
+    audio.volume = 0;
+  } catch (e) { /* ignore */ }
+  clearCastSpecDelay();
+  try { engine.startCastSpectrum(url); } catch (e) { /* ignore */ }
 }
 
 function armCastLocalSpectrum() {
@@ -5749,6 +6157,7 @@ function setCastPausedFromCar(paused) {
   if (!castUi.casting) return;
   castUi.remotePaused = Boolean(paused);
   if (castUi.remotePaused) {
+    try { engine.stopCastSpectrum(); } catch (e) { /* ignore */ }
     try { audio.pause(); } catch (e) { /* ignore */ }
     try { window.MyTunerNative?.castPause?.(); } catch (e) { /* ignore */ }
     try {
@@ -6694,12 +7103,78 @@ function runV50BootGlitches() {
 const PAUSE_WORD_TOP = 0.92;
 /* Centro verticale dello spettro (punto di riposo della scritta) */
 const PAUSE_WORD_MID = 0.50;
+const PAUSE_WORD_EXIT_Y = 1.22;
+const PAUSE_OLA_DELAY_MS = 3000;
+const PAUSE_ROLL_EVERY_MS = 10000;
+const PAUSE_ROLL_MS = 4000;
 const pauseWordY = [PAUSE_WORD_TOP, PAUSE_WORD_TOP, PAUSE_WORD_TOP, PAUSE_WORD_TOP, PAUSE_WORD_TOP];
 let pauseWordActive = false;
+let pauseWordExiting = false;
+let pauseFxOlaTimer = 0;
+let pauseFxRollTimer = 0;
+let pauseFxRollClearTimer = 0;
+
+function clearSpecPauseFx() {
+  if (pauseFxOlaTimer) clearTimeout(pauseFxOlaTimer);
+  if (pauseFxRollTimer) clearTimeout(pauseFxRollTimer);
+  if (pauseFxRollClearTimer) clearTimeout(pauseFxRollClearTimer);
+  pauseFxOlaTimer = 0;
+  pauseFxRollTimer = 0;
+  pauseFxRollClearTimer = 0;
+  if (specPause) {
+    specPause.classList.remove('is-ola-ready', 'is-rolling');
+  }
+}
+
+function runSpecPauseRoll() {
+  if (!specPause || !state.power || !state.stopped || !pauseWordActive) return;
+  specPause.classList.remove('is-ola-ready');
+  specPause.classList.remove('is-rolling');
+  void specPause.offsetWidth;
+  specPause.classList.add('is-rolling');
+  if (pauseFxRollClearTimer) clearTimeout(pauseFxRollClearTimer);
+  pauseFxRollClearTimer = window.setTimeout(() => {
+    pauseFxRollClearTimer = 0;
+    if (!specPause) return;
+    specPause.classList.remove('is-rolling');
+    if (state.power && state.stopped && pauseWordActive) {
+      specPause.classList.add('is-ola-ready');
+    }
+  }, PAUSE_ROLL_MS);
+}
+
+function armSpecPauseFx() {
+  clearSpecPauseFx();
+  if (!specPause) return;
+  pauseFxOlaTimer = window.setTimeout(() => {
+    pauseFxOlaTimer = 0;
+    if (!state.power || !state.stopped || !pauseWordActive) return;
+    if (!specPause.classList.contains('is-rolling')) {
+      specPause.classList.add('is-ola-ready');
+    }
+  }, PAUSE_OLA_DELAY_MS);
+  const scheduleRoll = () => {
+    pauseFxRollTimer = window.setTimeout(() => {
+      pauseFxRollTimer = 0;
+      runSpecPauseRoll();
+      if (state.power && state.stopped && pauseWordActive) scheduleRoll();
+    }, PAUSE_ROLL_EVERY_MS);
+  };
+  scheduleRoll();
+}
 
 function resetSpecPauseWord() {
+  clearSpecPauseFx();
   pauseWordActive = false;
+  pauseWordExiting = false;
   for (let i = 0; i < pauseWordY.length; i += 1) pauseWordY[i] = PAUSE_WORD_TOP;
+}
+
+function beginSpecPauseExit() {
+  if (!pauseWordActive && !pauseWordExiting) return;
+  clearSpecPauseFx();
+  pauseWordExiting = true;
+  pauseWordActive = false;
 }
 
 function nearestBarIndexForX(targetX) {
@@ -6721,47 +7196,76 @@ function nearestBarIndexForX(targetX) {
 
 function paintSpecPauseWord() {
   if (!specPause || !specPauseChars.length || !barsHost) return;
-  const show = Boolean(
+  const wantShow = Boolean(
     state.power
     && state.stopped
     && state.viewMode !== 'video'
     && !specPanel?.hidden
   );
-  if (!show) {
-    if (pauseWordActive) resetSpecPauseWord();
+  const hostRect = barsHost.getBoundingClientRect();
+  const hostW = Math.max(1, hostRect.width);
+  const n = specPauseChars.length;
+  const wordSpan = 0.56;
+  const wordStart = (1 - wordSpan) / 2;
+
+  const placeLetters = () => {
+    for (let li = 0; li < n; li += 1) {
+      const slot = wordStart + ((li + 0.5) / n) * wordSpan;
+      const el = specPauseChars[li];
+      el.style.left = `${(slot * 100).toFixed(2)}%`;
+      el.style.bottom = `${(pauseWordY[li] * 100).toFixed(1)}%`;
+    }
+  };
+
+  /* Uscita verso l’alto quando si toglie la pausa */
+  if (!wantShow) {
+    if (pauseWordActive) beginSpecPauseExit();
+    if (pauseWordExiting) {
+      let allGone = true;
+      for (let li = 0; li < n; li += 1) {
+        pauseWordY[li] += 0.055 + Math.max(0, pauseWordY[li] - PAUSE_WORD_MID) * 0.08;
+        if (pauseWordY[li] < PAUSE_WORD_EXIT_Y) allGone = false;
+      }
+      placeLetters();
+      if (allGone) {
+        resetSpecPauseWord();
+        specPause.classList.add('is-hidden');
+        specPause.setAttribute('aria-hidden', 'true');
+        return;
+      }
+      specPause.classList.remove('is-hidden');
+      specPause.setAttribute('aria-hidden', 'false');
+      return;
+    }
     specPause.classList.add('is-hidden');
     specPause.setAttribute('aria-hidden', 'true');
     return;
   }
+
+  pauseWordExiting = false;
   if (!pauseWordActive) {
     pauseWordActive = true;
     for (let i = 0; i < pauseWordY.length; i += 1) pauseWordY[i] = PAUSE_WORD_TOP;
+    armSpecPauseFx();
   }
   specPause.classList.remove('is-hidden');
   specPause.setAttribute('aria-hidden', 'false');
 
-  const hostRect = barsHost.getBoundingClientRect();
-  const hostW = Math.max(1, hostRect.width);
-  const n = specPauseChars.length;
   /*
     Come la PAUSA video: parola stretta al centro (non sparsa su tutto lo spettro).
     Il gate verticale usa la barra LED più vicina sotto ogni lettera.
   */
-  const wordSpan = 0.34;
-  const wordStart = (1 - wordSpan) / 2;
   for (let li = 0; li < n; li += 1) {
     const slot = wordStart + ((li + 0.5) / n) * wordSpan;
-    const leftPct = slot * 100;
     const targetX = hostRect.left + hostW * slot;
     const bi = nearestBarIndexForX(targetX);
     const rowPeak = peaks[bi] || 0;
     const gate = Math.max(PAUSE_WORD_MID, rowPeak);
-    const drop = 0.018 + Math.max(0, pauseWordY[li] - gate) * 0.05;
+    /* Caduta più rapida all’inserimento pausa */
+    const drop = 0.022 + Math.max(0, pauseWordY[li] - gate) * 0.07;
     pauseWordY[li] = Math.max(gate, pauseWordY[li] - drop);
-    const el = specPauseChars[li];
-    el.style.left = `${leftPct.toFixed(2)}%`;
-    el.style.bottom = `${(pauseWordY[li] * 100).toFixed(1)}%`;
   }
+  placeLetters();
 }
 
 function frame(now) {
@@ -6816,9 +7320,16 @@ function frame(now) {
       const relative = raw / Math.max(paintMax, 0.08);
       const shaped = Math.pow(Math.max(0, relative), 1.25);
       level = Math.max(0.03, Math.min(0.94, shaped * 0.75 + raw * 0.55));
+      peaks[i] = Math.max(level, peaks[i] * 0.96);
+      fills[i].style.transform = `scaleY(${level})`;
+    } else if (state.power && state.stopped) {
+      peaks[i] *= 0.62;
+      if (peaks[i] < 0.012) peaks[i] = 0;
+      fills[i].style.transform = `scaleY(${peaks[i]})`;
+    } else {
+      peaks[i] *= 0.96;
+      fills[i].style.transform = 'scaleY(0)';
     }
-    peaks[i] = Math.max(level, peaks[i] * 0.96);
-    fills[i].style.transform = `scaleY(${level})`;
     caps[i].style.bottom = `${(peaks[i] * 100).toFixed(1)}%`;
   }
   paintSpecPauseWord();
@@ -8033,6 +8544,8 @@ document.getElementById('monitorCastList')?.addEventListener('click', (event) =>
   const btn = event.target.closest('.monitor-cast-item');
   if (!btn) return;
   event.stopPropagation();
+  const folder = btn.getAttribute('data-cast-folder') || '';
+  if (folder && castPickerOpenFolder(folder)) return;
   const buttons = [...document.querySelectorAll('#monitorCastList .monitor-cast-item')];
   const idx = buttons.indexOf(btn);
   if (idx >= 0) castUi.focus = idx;
@@ -8133,7 +8646,7 @@ document.getElementById('monitorRadiosBody')?.addEventListener('click', (event) 
 });
 document.getElementById('bgThemeList')?.addEventListener('click', (event) => {
   const btn = event.target.closest('.bg-theme-item');
-  if (!btn) return;
+  if (!btn || btn.disabled || btn.classList.contains('is-disabled')) return;
   event.stopPropagation();
   playKeyClick();
   selectBgTheme(btn.dataset.id || '');
@@ -8710,12 +9223,13 @@ async function initNativeCast() {
   paintCast();
   native.onCastState((ev) => {
     const connected = Boolean(ev?.connected);
-    const was = castUi.casting;
+    const was = castUi.casting || castUi.pending;
     if (connected) {
       castUi.casting = true;
       castUi.pending = false;
       castUi.arming = false;
       castUi.remotePaused = false;
+      castUi.endedAt = 0;
       openCastPicker(false);
       paintCast();
       armCastLocalSpectrum();
@@ -8727,12 +9241,23 @@ async function initNativeCast() {
       try { if (typeof publishRemoteState === 'function') publishRemoteState(); } catch (e) { /* ignore */ }
       return;
     }
-    castUi.casting = false;
-    castUi.pending = false;
-    if (!isCastPickerOpen()) castUi.arming = false;
-    paintCast();
-    if (was) resumeTabletAfterCast();
+    /* Sessione finita lato cassa / dopo endSession: reset pulito + scan caldo */
+    if (was || castUi.casting || castUi.pending) {
+      resetCastUiAfterEnd();
+      if (was) resumeTabletAfterCast();
+    } else {
+      castUi.casting = false;
+      castUi.pending = false;
+      if (!isCastPickerOpen()) castUi.arming = false;
+      paintCast();
+      warmCastDiscovery();
+    }
     try { if (typeof publishRemoteState === 'function') publishRemoteState(); } catch (e) { /* ignore */ }
+  });
+  native.onCastLag((ev) => {
+    const ms = Number(ev?.ms);
+    if (!Number.isFinite(ms)) return;
+    castSpecDelay.lagMs = Math.max(200, Math.min(1600, Math.round(ms)));
   });
   native.onCastRoutes((ev) => {
     if (!isCastPickerOpen() && !castUi.pickerOpen) return;
@@ -8790,19 +9315,13 @@ function bindCarMediaControls() {
     ensureIosCarNowPlaying();
   });
   bindMedia('pause', () => {
-    if (castUi.casting) {
-      if (performance.now() < castUi.suppressCarPauseUntil) return;
-      setCastPausedFromCar(true);
-      return;
-    }
+    /* In Cast la pausa della cassa la fa solo il tasto della radio.
+       La pausa che manda Android allo stream locale zittiva le Home. */
+    if (castUi.casting) return;
     if (state.power && !state.stopped) toggleStop();
   });
   bindMedia('stop', () => {
-    if (castUi.casting) {
-      if (performance.now() < castUi.suppressCarPauseUntil) return;
-      setCastPausedFromCar(true);
-      return;
-    }
+    if (castUi.casting) return;
     if (state.power && !state.stopped) toggleStop();
   });
   bindMedia('nexttrack', () => mediaStepStation(1));
@@ -9675,16 +10194,16 @@ const BG_THEMES = [
     image: '/img/bg/soggiorno-chiaro.jpg',
     imgW: 1024,
     imgH: 636,
-    /* Mini 50: più grande sul piano legno (~0.90), solo questo tema. */
+    /* Mini 50: stessa grandezza di Soggiorno radio (CSS ~85dvh), piedi sul piano. */
     nicheMini50: {
-      niche: { x: 0.06, y: 0.16, w: 0.88, h: 0.74 },
-      nichePad: 0.006,
-      nicheShrink: 1.08,
+      niche: { x: 0.04, y: 0.10, w: 0.92, h: 0.82 },
+      nichePad: 0.004,
+      nicheShrink: 1.12,
       nicheAlign: 'bottom',
-      /* gap negativo = piedi a filo piano */
-      nicheBottomGap: -0.028,
+      /* Solo alzata (stessa grandezza): piedi sul piano legno */
+      nicheBottomGap: 0.095,
       fitViewport: true,
-      maxViewFracH: 0.72
+      maxViewFracH: 0.85
     }
   },
   {
@@ -9727,12 +10246,18 @@ const BG_THEMES = [
   {
     id: 'ballo-salotto',
     name: 'Ballo salotto (avanti)',
+    disabled: true,
     thumb: '/img/bg/ballo-salotto-thumb.jpg',
     image: '/img/bg/ballo-salotto-poster.jpg',
     videoBg: '/img/bg/ballo-salotto.mp4',
     approach: true,
     approachVideo: 'in',
     videoRestPose: 'near',
+    videoRadio3d: true,
+    approachModel: '/img/bg/soggiorno-radio-3d/vintage60-hq.glb',
+    approachModelFull: '/img/bg/soggiorno-radio-3d/vintage60-hq.glb',
+    approachModelClassic: '/img/bg/soggiorno-radio-3d/classic7080-hq.glb',
+    approachModelMini50: '/img/bg/soggiorno-radio-3d/mini50-hq.glb',
     imgW: 1920,
     imgH: 1072,
     /* Tavolo in legno in primo piano (libero da pianta/candela a sx e sedia a dx), coppia sopra. */
@@ -9779,6 +10304,11 @@ const BG_THEMES = [
     approach: true,
     approachVideo: 'out',
     videoRestPose: 'near',
+    videoRadio3d: true,
+    approachModel: '/img/bg/soggiorno-radio-3d/vintage60-hq.glb',
+    approachModelFull: '/img/bg/soggiorno-radio-3d/vintage60-hq.glb',
+    approachModelClassic: '/img/bg/soggiorno-radio-3d/classic7080-hq.glb',
+    approachModelMini50: '/img/bg/soggiorno-radio-3d/mini50-hq.glb',
     imgW: 1920,
     imgH: 1072,
     niche: { x: 0.28, y: 0.44, w: 0.56, h: 0.45 },
@@ -9845,6 +10375,12 @@ function bgThemeAllowedForCurrentSkin(themeId, skinId = radioSkinId) {
   return true;
 }
 
+function bgThemeSelectable(themeId, skinId = radioSkinId) {
+  const theme = BG_THEMES.find((t) => t.id === themeId);
+  if (!theme || theme.disabled) return false;
+  return bgThemeAllowedForCurrentSkin(themeId, skinId);
+}
+
 function firstAllowedBgThemeId(skinId = radioSkinId) {
   const hit = BG_THEMES.find((t) => bgThemeAllowedForCurrentSkin(t.id, skinId));
   return hit ? hit.id : '';
@@ -9852,8 +10388,9 @@ function firstAllowedBgThemeId(skinId = radioSkinId) {
 
 function resolveBgThemeIdForSkin(id, skinId = radioSkinId) {
   const next = BG_THEMES.some((t) => t.id === id) ? id : '';
-  if (bgThemeAllowedForCurrentSkin(next, skinId)) return next;
-  return firstAllowedBgThemeId(skinId);
+  if (bgThemeSelectable(next, skinId)) return next;
+  const hit = BG_THEMES.find((t) => bgThemeSelectable(t.id, skinId));
+  return hit ? hit.id : '';
 }
 
 /** Se lo sfondo corrente non è compatibile con la radio, passa al primo adatto. */
@@ -9905,6 +10442,31 @@ function suspendParkedWorldForSkinSlide() {
   setParkedWorldModelVisible(false);
 }
 
+/** Ballo: togli la radio 3D prima dello scorrimento, così scorrono le due facciate. */
+function suspendVideoRadioForSkinSlide() {
+  const theme = BG_THEMES.find((t) => t.id === bgThemeId);
+  if (!theme?.videoRadio3d) return;
+  videoRadio3dGen += 1;
+  const handle = videoRadio3dHandle;
+  videoRadio3dHandle = null;
+  try { handle?.stop?.(); } catch (e) { /* ignore */ }
+  classicLive3dActive = false;
+  classicLive3dRef = null;
+  classicLive3dLastQuad = null;
+  classicLive3dSuspendedForZoom = false;
+  radio?.classList.remove('is-live-3d-face');
+  if (chassis) {
+    chassis.style.transform = '';
+    chassis.style.transformOrigin = '';
+  }
+}
+
+function resumeVideoRadioAfterSkinSlide() {
+  const theme = BG_THEMES.find((t) => t.id === bgThemeId);
+  if (!theme?.videoRadio3d || !videoCamLoop.active || videoCamLoop.themeId !== theme.id) return;
+  startVideoRadio3d(theme);
+}
+
 function resumeParkedWorldAfterSkinSlide() {
   setParkedWorldModelVisible(false);
 }
@@ -9948,8 +10510,40 @@ function computeQuadMatrix3d(w, h, tl, tr, bl, br) {
   return `matrix3d(${vals.join(',')})`;
 }
 
+function classicVideoNaturalFaceSize() {
+  if (!chassis) return null;
+  const prevTf = chassis.style.transform;
+  const prevW = chassis.style.getPropertyValue('width');
+  const prevWPrio = chassis.style.getPropertyPriority('width');
+  const prevH = chassis.style.getPropertyValue('height');
+  const prevHPrio = chassis.style.getPropertyPriority('height');
+  chassis.style.transform = 'none';
+  chassis.style.removeProperty('width');
+  chassis.style.removeProperty('height');
+  const r = chassis.getBoundingClientRect();
+  if (prevTf) chassis.style.transform = prevTf;
+  else chassis.style.removeProperty('transform');
+  if (prevW) chassis.style.setProperty('width', prevW, prevWPrio);
+  else chassis.style.removeProperty('width');
+  if (prevH) chassis.style.setProperty('height', prevH, prevHPrio);
+  else chassis.style.removeProperty('height');
+  if (r.width < 260 || r.height < 120) return null;
+  return { w: Math.round(r.width), h: Math.round(r.height) };
+}
+
 function measureClassicLive3dRef() {
   if (!chassis) return null;
+  /* Classic e Vintage sul video: misura intera, come il layout vero.
+     Mini 50 tiene il rettangolo a schermo, che lì non taglia la facciata. */
+  const videoDomFace = Boolean(
+    videoCamLoop.active
+    && videoCamLoop.theme?.videoRadio3d
+    && radioSkinId !== 'mini50'
+  );
+  if (videoDomFace) {
+    const natural = classicVideoNaturalFaceSize();
+    if (natural) return natural;
+  }
   if (!classicLive3dActive) {
     const r = chassis.getBoundingClientRect();
     if (r.width >= 260 && r.height >= 120) {
@@ -9998,10 +10592,15 @@ function applyClassicLive3dQuad(quad) {
   const prevH = chassis.style.getPropertyValue('height');
   const prevHPrio = chassis.style.getPropertyPriority('height');
   chassis.style.transition = 'none';
-  chassis.style.setProperty('width', `${w}px`, 'important');
-  chassis.style.setProperty('height', `${h}px`, 'important');
-  const ow = chassis.offsetWidth || w;
-  const oh = chassis.offsetHeight || h;
+  const sizeLabel = `${w}px`;
+  const heightLabel = `${h}px`;
+  const sameSize = prevW === sizeLabel && prevH === heightLabel;
+  if (!sameSize) {
+    chassis.style.setProperty('width', sizeLabel, 'important');
+    chassis.style.setProperty('height', heightLabel, 'important');
+  }
+  const ow = sameSize ? w : (chassis.offsetWidth || w);
+  const oh = sameSize ? h : (chassis.offsetHeight || h);
   const m = computeQuadMatrix3d(ow, oh, quad.tl, quad.tr, quad.bl, quad.br);
   if (!m) {
     if (prevW) chassis.style.setProperty('width', prevW, prevWPrio);
@@ -10933,6 +11532,8 @@ function layoutSceneNiche() {
 
 function layoutSceneNicheBox() {
   if (poseNicheLock || radio?.classList.contains('is-video-approaching') || (videoCamLoop.active && videoCamLoop.themeId === bgThemeId)) return;
+  const themeNow = BG_THEMES.find((t) => t.id === bgThemeId);
+  if (themeNow?.approachVideo && radioSkinId !== 'mini50') return;
   if (!radio) return;
   const theme = BG_THEMES.find((t) => t.id === bgThemeId);
   const box = computeNicheLayout(radioSkinId);
@@ -11147,6 +11748,104 @@ const videoCamLoop = {
   completedOnce: false
 };
 
+let videoRadio3dHandle = null;
+let videoRadio3dGen = 0;
+let balloAvantiLockQuad = null;
+
+function videoRadioScreenRect(which) {
+  const metrics = videoCamLoop.metrics;
+  if (!metrics) return null;
+  /* Classic e Vintage: lo stesso rettangolo già disegnato dal CSS a riposo lontano.
+     Così il 3D non sposta la radio una seconda volta. Mini 50 tiene la nicchia. */
+  if (which === 'far' && radioSkinId !== 'mini50' && metrics.nearBox && metrics.scale > 0) {
+    const s = 0.88 / metrics.scale;
+    const w = metrics.nearBox.w * s;
+    const h = metrics.nearBox.h * s;
+    if (w > 40 && h > 30) {
+      return {
+        left: metrics.farCx - w / 2,
+        top: metrics.farCy - h / 2,
+        width: w,
+        height: h
+      };
+    }
+  }
+  const box = which === 'far' ? metrics.farBox : metrics.nearBox;
+  if (!box || box.w < 40 || box.h < 30) return null;
+  return { left: box.left, top: box.top, width: box.w, height: box.h };
+}
+
+function stopVideoRadio3d() {
+  videoRadio3dGen += 1;
+  const handle = videoRadio3dHandle;
+  videoRadio3dHandle = null;
+  try { handle?.stop?.(); } catch (e) { /* ignore */ }
+  if (handle) {
+    try { clearClassicLive3dFace(); } catch (e) { /* ignore */ }
+  }
+}
+
+function startVideoRadio3d(theme) {
+  if (!theme?.videoRadio3d || !theme.videoBg) return;
+  const myGen = ++videoRadio3dGen;
+  const prev = videoRadio3dHandle;
+  videoRadio3dHandle = null;
+  try { prev?.stop?.(); } catch (e) { /* ignore */ }
+  if (prev) {
+    try { clearClassicLive3dFace(); } catch (e) { /* ignore */ }
+  }
+  const modelPath = approachModelForTheme(theme, {});
+  if (!modelPath) return;
+  import(`./scene-approach-3d.js?v=${APP_VERSION}`).then((mod) => {
+    if (myGen !== videoRadio3dGen || bgThemeId !== theme.id) return;
+    const handle = mod.playApproach3D({
+      modelUrl: `${modelPath}?v=${APP_VERSION}`,
+      videoPlate: true,
+      targetEl: chassis,
+      initialT: videoCamLoop.p,
+      getFarRect: () => videoRadioScreenRect('far'),
+      getNearRect: () => videoRadioScreenRect('near'),
+      liveDomFace: skinSupportsLive3dFace(theme),
+      getFace: readGameplayFaceState,
+      onFaceQuad: (quad) => {
+        try {
+          /* Salotto avanti: il modello non deve riposizionare la radio all’arrivo.
+             Resta sulla prima posa, poi la segue solo mentre la camera è già in viaggio. */
+          if (theme.id === 'ballo-salotto' && radioSkinId !== 'mini50' && balloAvantiLockQuad) {
+            const pNow = videoCamLoop.p;
+            if (videoCamLoop.phase === 'hold-start' || pNow < 0.03) {
+              applyClassicLive3dQuad(balloAvantiLockQuad);
+              return;
+            }
+            if (pNow < 0.2) {
+              applyClassicLive3dQuad(blendScreenQuad(
+                balloAvantiLockQuad,
+                quad,
+                (pNow - 0.03) / 0.17
+              ));
+              return;
+            }
+          }
+          applyClassicLive3dQuad(quad);
+        } catch (e) { /* ignore */ }
+      },
+      durationMs: 80,
+      onReady: () => {
+        if (myGen !== videoRadio3dGen || bgThemeId !== theme.id) {
+          try { handle.stop?.(); } catch (e) { /* ignore */ }
+          return;
+        }
+        videoRadio3dHandle = handle;
+        try { handle.setT?.(videoCamLoop.p); } catch (e) { /* ignore */ }
+      },
+      onFail: () => {
+        if (myGen !== videoRadio3dGen) return;
+        videoRadio3dHandle = null;
+      }
+    });
+  }).catch(() => { /* la faccia piatta resta */ });
+}
+
 function stopVideoApproach(opts = {}) {
   if (videoApproachRaf) {
     cancelAnimationFrame(videoApproachRaf);
@@ -11163,6 +11862,8 @@ function stopVideoApproach(opts = {}) {
   videoCamLoop.phase = 'idle';
   videoCamLoop.onComplete = null;
   videoCamLoop.completedOnce = false;
+  balloAvantiLockQuad = null;
+  try { stopVideoRadio3d(); } catch (e) { /* ignore */ }
   radio?.classList.remove('is-video-approaching');
   if (typeof fn === 'function' && !opts.silent) {
     try { fn(); } catch (e) { /* ignore */ }
@@ -11193,22 +11894,38 @@ function computeVideoCameraMetrics(theme, skinId = radioSkinId) {
   if (!farBox || farBox.w < 40 || farBox.h < 30) return null;
   const hadNiche = radio.classList.contains('is-scene-niche');
   const hadUiScale = radio.classList.contains('is-classic-niche-uiscale');
+  const hadLive = radio.classList.contains('is-live-3d-face');
   const prevTf = chassis.style.transform;
   const prevTr = chassis.style.transition;
   const prevOr = chassis.style.transformOrigin;
+  const prevW = chassis.style.getPropertyValue('width');
+  const prevWPrio = chassis.style.getPropertyPriority('width');
+  const prevH = chassis.style.getPropertyValue('height');
+  const prevHPrio = chassis.style.getPropertyPriority('height');
   if (hadNiche) radio.classList.remove('is-scene-niche');
   if (hadUiScale) radio.classList.remove('is-classic-niche-uiscale');
+  /* La faccia 3D è position:fixed. Senza toglierla la misura “vicino” finisce in alto a sinistra
+     e la radio viene piazzata una seconda volta. */
+  if (hadLive) radio.classList.remove('is-live-3d-face');
   chassis.style.transition = 'none';
   chassis.style.transform = 'none';
   chassis.style.transformOrigin = 'center center';
+  chassis.style.removeProperty('width');
+  chassis.style.removeProperty('height');
   try { applyPhoneRadioSizeClasses(radio); } catch (e) { /* ignore */ }
   void chassis.offsetWidth;
   const r = chassis.getBoundingClientRect();
-  chassis.style.transform = prevTf;
+  if (prevTf) chassis.style.transform = prevTf;
+  else chassis.style.removeProperty('transform');
   chassis.style.transition = prevTr;
   chassis.style.transformOrigin = prevOr;
+  if (prevW) chassis.style.setProperty('width', prevW, prevWPrio);
+  else chassis.style.removeProperty('width');
+  if (prevH) chassis.style.setProperty('height', prevH, prevHPrio);
+  else chassis.style.removeProperty('height');
   if (hadNiche) radio.classList.add('is-scene-niche');
   if (hadUiScale) radio.classList.add('is-classic-niche-uiscale');
+  if (hadLive) radio.classList.add('is-live-3d-face');
   if (!r || r.width < 60 || r.height < 40) return null;
   const nearBox = { left: r.left, top: r.top, w: r.width, h: r.height };
   const farAr = farBox.w / Math.max(1, farBox.h);
@@ -11229,6 +11946,81 @@ function computeVideoCameraMetrics(theme, skinId = radioSkinId) {
   };
 }
 
+/* Stessa curva della camera 3D: poca inclinazione, spalmata su tutto il viaggio. */
+function videoPlateTiltRad(t) {
+  const u = 1 - Math.max(0, Math.min(1, t));
+  return 0.11 * u;
+}
+
+/* Rettangolo frontale → trapezio della camera alzata, così il modello non sposta la radio. */
+function videoPlateTiltedQuad(rect, tilt) {
+  if (!rect || !(rect.width > 40) || !(rect.height > 30)) return null;
+  const vw = Math.max(1, window.innerWidth || 1);
+  const vh = Math.max(1, window.innerHeight || 1);
+  const fov = 32 * Math.PI / 180;
+  const tanH = Math.tan(fov * 0.5);
+  const aspect = vw / vh;
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+  const D = 1;
+  const toWorld = (px, py) => {
+    const ndcX = ((px - cx) / vw) * 2;
+    const ndcY = -((py - cy) / vh) * 2;
+    return { x: ndcX * D * tanH * aspect, y: ndcY * D * tanH, z: 0 };
+  };
+  const world = [
+    toWorld(rect.left, rect.top),
+    toWorld(rect.left + rect.width, rect.top),
+    toWorld(rect.left, rect.top + rect.height),
+    toWorld(rect.left + rect.width, rect.top + rect.height)
+  ];
+  const cam = { x: 0, y: Math.sin(tilt) * D, z: Math.cos(tilt) * D };
+  const blen = Math.hypot(cam.x, cam.y, cam.z) || 1;
+  const back = { x: cam.x / blen, y: cam.y / blen, z: cam.z / blen };
+  let rx = back.z;
+  let ry = 0;
+  let rz = -back.x;
+  const rlen = Math.hypot(rx, ry, rz) || 1;
+  rx /= rlen;
+  ry /= rlen;
+  rz /= rlen;
+  const ux = back.y * rz - back.z * ry;
+  const uy = back.z * rx - back.x * rz;
+  const uz = back.x * ry - back.y * rx;
+  const project = (p) => {
+    const relx = p.x - cam.x;
+    const rely = p.y - cam.y;
+    const relz = p.z - cam.z;
+    const x = relx * rx + rely * ry + relz * rz;
+    const y = relx * ux + rely * uy + relz * uz;
+    const depth = -(relx * back.x + rely * back.y + relz * back.z);
+    if (!(depth > 0.05)) return null;
+    const ndcX = x / (depth * tanH * aspect);
+    const ndcY = y / (depth * tanH);
+    return {
+      x: (ndcX * 0.5 + 0.5) * vw + (cx - vw / 2),
+      y: (-ndcY * 0.5 + 0.5) * vh + (cy - vh / 2)
+    };
+  };
+  const pts = world.map(project);
+  if (pts.some((p) => !p)) return null;
+  return { tl: pts[0], tr: pts[1], bl: pts[2], br: pts[3] };
+}
+
+function blendScreenQuad(a, b, k) {
+  const u = Math.max(0, Math.min(1, k));
+  const mix = (p, q) => ({
+    x: p.x + (q.x - p.x) * u,
+    y: p.y + (q.y - p.y) * u
+  });
+  return {
+    tl: mix(a.tl, b.tl),
+    tr: mix(a.tr, b.tr),
+    bl: mix(a.bl, b.bl),
+    br: mix(a.br, b.br)
+  };
+}
+
 function applyVideoCameraFrame(metrics, p, opts = {}) {
   const bgEl = opts.bgEl || getCameraBackdropEl(videoCamLoop.theme) || sceneVideoBg.root;
   if (!metrics || !bgEl || !chassis) return;
@@ -11244,7 +12036,45 @@ function applyVideoCameraFrame(metrics, p, opts = {}) {
     ? 'none'
     : `translate3d(${vx.toFixed(2)}px, ${vy.toFixed(2)}px, 0) scale(${sVid.toFixed(5)})`;
   if (opts.videoOnly) return;
-  const sCh = sVid / metrics.scale;
+  if (videoRadio3dHandle) {
+    try { videoRadio3dHandle.setT(t); } catch (e) { /* ignore */ }
+    return;
+  }
+  if (
+    videoCamLoop.theme?.id === 'ballo-salotto'
+    && radioSkinId !== 'mini50'
+    && balloAvantiLockQuad
+    && (videoCamLoop.phase === 'hold-start' || t < 0.03)
+  ) {
+    applyClassicLive3dQuad(balloAvantiLockQuad);
+    return;
+  }
+  const sChBase = sVid / metrics.scale;
+  /* Stessa scala del modello 3D: su salotto avanti la radio nasce già alla misura lontana. */
+  const videoFarShrink = Boolean(videoCamLoop.theme?.videoRadio3d && radioSkinId !== 'mini50');
+  const sCh = videoFarShrink
+    ? sChBase * (0.88 + 0.12 * (0.72 * t + 0.28 * t * t * (3 - 2 * t)))
+    : sChBase;
+  /* Classic e Vintage: la posa CSS è già quella inclinata della camera.
+     Quando il modello arriva non c’è un secondo spostamento. Mini 50 no. */
+  if (videoFarShrink) {
+    const tilt = videoPlateTiltRad(t);
+    if (tilt > 0.001) {
+      const w = metrics.nearBox.w * sCh;
+      const h = metrics.nearBox.h * sCh;
+      const rect = { left: cx - w / 2, top: cy - h / 2, width: w, height: h };
+      const quad = videoPlateTiltedQuad(rect, tilt);
+      if (quad) {
+        if (videoCamLoop.theme?.id === 'ballo-salotto' && !balloAvantiLockQuad) {
+          balloAvantiLockQuad = quad;
+        }
+        applyClassicLive3dQuad(quad);
+        return;
+      }
+    } else if (radio?.classList.contains('is-live-3d-face')) {
+      clearClassicLive3dFace();
+    }
+  }
   const dx = cx - metrics.nearCx;
   const dy = cy - metrics.nearCy;
   chassis.style.transformOrigin = 'center center';
@@ -11391,7 +12221,7 @@ function startInteractiveCameraEngine(theme, opts = {}) {
 
   applyVideoCameraFrame(metrics, startP, { bgEl });
   syncVideoCamClassesForPose(startP, false);
-  if (startP >= 0.9995 && chassis) {
+  if (startP >= 0.9995 && chassis && !theme.videoRadio3d) {
     chassis.style.transition = '';
     chassis.style.transform = '';
     chassis.style.transformOrigin = '';
@@ -11411,7 +12241,10 @@ function startInteractiveCameraEngine(theme, opts = {}) {
     notifyOnce();
   };
 
+  if (theme.videoRadio3d) startVideoRadio3d(theme);
+
   const easeInOutQuad = (x) => (x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2);
+  const easeInOutCubic = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
   const easeOutCubic = (x) => 1 - Math.pow(1 - x, 3);
 
   const enterNearHold = () => {
@@ -11421,7 +12254,7 @@ function startInteractiveCameraEngine(theme, opts = {}) {
     videoCamLoop.phaseDuration = VIDEO_CAM_END_HOLD_MS;
     applyVideoCameraFrame(videoCamLoop.metrics, 1, { bgEl: getCameraBackdropEl(videoCamLoop.theme) });
     syncVideoCamClassesForPose(1, false);
-    if (chassis) {
+    if (chassis && !videoRadio3dHandle && !videoCamLoop.theme?.videoRadio3d) {
       chassis.style.transition = '';
       chassis.style.transform = '';
       chassis.style.transformOrigin = '';
@@ -11476,10 +12309,31 @@ function startInteractiveCameraEngine(theme, opts = {}) {
     const vw = window.innerWidth || 0;
     const vh = window.innerHeight || 0;
     if (videoCamLoop.skinId !== radioSkinId || videoCamLoop.vw !== vw || videoCamLoop.vh !== vh) {
+      const skinChanged = videoCamLoop.skinId !== radioSkinId;
       refreshVideoCameraMetrics();
+      if (skinChanged && videoCamLoop.theme?.videoRadio3d && !pendingSkinCommitCleanup) {
+        startVideoRadio3d(videoCamLoop.theme);
+      }
+      else if (videoRadio3dHandle) {
+        try { videoRadio3dHandle.recalibrate?.(); } catch (e) { /* ignore */ }
+      }
     }
     const dt = Math.min(2500, Math.max(0, now - prevNow));
     const curBgEl = getCameraBackdropEl(videoCamLoop.theme);
+    if (videoCamLoop.theme?.id === 'ballo-salotto-out' && state.power && state.stopped) {
+      try { pauseSceneVideoBg(); } catch (e) { /* ignore */ }
+      if (videoCamLoop.p >= 0.995) {
+        videoCamLoop.p = 1;
+        videoCamLoop.phase = 'hold-near';
+        videoCamLoop.phaseElapsed = 0;
+        videoCamLoop.phaseDuration = VIDEO_CAM_END_HOLD_MS;
+        applyVideoCameraFrame(videoCamLoop.metrics, 1, { bgEl: curBgEl });
+        syncVideoCamClassesForPose(1, false);
+        videoApproachRaf = requestAnimationFrame(tick);
+        return;
+      }
+      if (videoCamLoop.phase !== 'fast-zoom') triggerVideoFastZoomToNear();
+    }
     const settingsOpen = isMonitorSettingsOpen();
 
     if (settingsOpen) {
@@ -11554,7 +12408,8 @@ function startInteractiveCameraEngine(theme, opts = {}) {
       const u = videoCamLoop.phaseDuration > 0
         ? Math.min(1, videoCamLoop.phaseElapsed / videoCamLoop.phaseDuration)
         : 1;
-      const e = videoCamLoop.phase === 'fast-zoom' ? easeOutCubic(u) : easeInOutQuad(u);
+      const slowEase = videoCamLoop.theme?.id === 'ballo-salotto-out' ? easeInOutCubic : easeInOutQuad;
+      const e = videoCamLoop.phase === 'fast-zoom' ? easeOutCubic(u) : slowEase(u);
       videoCamLoop.p = videoCamLoop.fromP + (videoCamLoop.toP - videoCamLoop.fromP) * e;
       applyVideoCameraFrame(videoCamLoop.metrics, videoCamLoop.p, { bgEl: curBgEl });
       if (u >= 1) {
@@ -11691,9 +12546,14 @@ function pauseSceneVideoBg() {
   try { sceneVideoBg.video.pause(); } catch (e) { /* ignore */ }
 }
 
+function balloOutRadioPaused() {
+  return bgThemeId === 'ballo-salotto-out' && state.power && state.stopped;
+}
+
 function resumeSceneVideoBg() {
   if (!sceneVideoBg.active || !sceneVideoBg.video) return;
   if (document.visibilityState === 'hidden') return;
+  if (balloOutRadioPaused()) return;
   sceneVideoBg.video.muted = true;
   if (sceneVideoBg.video.paused) {
     const p = sceneVideoBg.video.play();
@@ -12384,11 +13244,15 @@ function applySceneBg(opts = {}) {
     radio.style.removeProperty('--scene-bg-pos');
     try { startSceneVideoBg(theme); } catch (e) { /* ignore */ }
     if (theme.approachVideo && (!videoCamLoop.active || videoCamLoop.themeId !== theme.id)) {
-      requestAnimationFrame(() => {
-        if (bgThemeId === theme.id && (!videoCamLoop.active || videoCamLoop.themeId !== theme.id)) {
-          try { playSceneApproachVideo(theme); } catch (e) { /* ignore */ }
-        }
-      });
+      if (radioSkinId === 'mini50') {
+        requestAnimationFrame(() => {
+          if (bgThemeId === theme.id && (!videoCamLoop.active || videoCamLoop.themeId !== theme.id)) {
+            try { playSceneApproachVideo(theme); } catch (e) { /* ignore */ }
+          }
+        });
+      } else {
+        try { playSceneApproachVideo(theme); } catch (e) { /* ignore */ }
+      }
     }
   } else if (isPhotoZoomBg && !opts.keepBg) {
     radio.style.removeProperty('--scene-bg');
@@ -12448,12 +13312,17 @@ function paintBgThemeList() {
   let visibleIdx = 0;
   BG_THEMES.forEach((theme) => {
     if (!bgThemeAllowedForCurrentSkin(theme.id)) return;
+    const off = Boolean(theme.disabled);
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'bg-theme-item';
+    btn.className = 'bg-theme-item' + (off ? ' is-disabled' : '');
     btn.dataset.id = theme.id;
     btn.setAttribute('role', 'option');
-    if (theme.id === bgThemeId) {
+    if (off) {
+      btn.disabled = true;
+      btn.setAttribute('aria-disabled', 'true');
+    }
+    if (!off && theme.id === bgThemeId) {
       btn.classList.add('is-active');
       bgThemeFocus = visibleIdx;
     }
@@ -13079,6 +13948,7 @@ function playSceneApproach(theme, opts = {}) {
 }
 
 function selectBgTheme(id, opts = {}) {
+  if (id && BG_THEMES.some((t) => t.id === id) && !bgThemeSelectable(id)) return;
   clearPoseNicheLock();
   /* Cambio manuale di tema: interrompi eventuale carosello automatico in corso senza riportare alla home. */
   if (bgAnimCarouselRunning || bgAnimCarouselTimer || bgAnimApproachFinish) {
@@ -14044,7 +14914,7 @@ function decorateSkinGhost(ghost, ghostChassis, nextId) {
   const m50 = nextId === 'mini50';
   ghost.classList.toggle('skin-vintage50', v50);
   ghost.classList.toggle('skin-mini50', m50);
-  ghost.classList.toggle('is-display-edit', Boolean(v50 && displayEditOn));
+  ghost.classList.toggle('is-display-edit', Boolean((v50 || m50) && displayEditOn));
   if (v50 || m50) {
     ghostChassis.querySelectorAll('.glass').forEach((el) => el.classList.remove('is-video'));
     ghostChassis.querySelectorAll('.video-panel').forEach((el) => {
@@ -14282,6 +15152,7 @@ function skinSlideTeardown() {
   skinSlideClearChassisMotion();
   skinSlide = null;
   resumeParkedWorldAfterSkinSlide();
+  resumeVideoRadioAfterSkinSlide();
 }
 
 /**
@@ -14408,6 +15279,7 @@ function finishRadioSkinSlide(commit) {
       }
       radio?.classList.remove('is-skin-commit');
       resumeParkedWorldAfterSkinSlide();
+      resumeVideoRadioAfterSkinSlide();
       if (keepSettings) {
         const panel = document.getElementById('monitorSettings');
         panel?.querySelectorAll('.settings-page').forEach((p) => { p.style.transition = ''; });
@@ -14574,8 +15446,9 @@ function onSkinSlidePointerMove(event) {
     radio.classList.add('is-skin-sliding');
     /* Soggiorno gameplay: nascondi canvas/modello 3D (niente radio 3D di sottofondo durante lo switch). */
     suspendParkedWorldForSkinSlide();
-    /* Congela SOLO la radio uscente (misura attuale). */
+    /* Congela SOLO la radio uscente (misura attuale, prima di staccare il 3D). */
     const liveRect = chassis.getBoundingClientRect();
+    suspendVideoRadioForSkinSlide();
     chassis.style.setProperty('width', `${Math.round(liveRect.width)}px`, 'important');
     chassis.style.setProperty('height', `${Math.round(liveRect.height)}px`, 'important');
     chassis.style.setProperty('max-width', 'none', 'important');
@@ -14638,8 +15511,8 @@ window.addEventListener('pointermove', onSkinSlidePointerMove, { passive: false,
 window.addEventListener('pointerup', onSkinSlidePointerUp, { passive: true, capture: true });
 window.addEventListener('pointercancel', onSkinSlidePointerUp, { passive: true, capture: true });
 
-/* ——— Swipe verticale sul BORDO SINISTRO DEL DISPLAY → cambio sfondo istantaneo (gameplay) ——— */
-const BG_SWIPE_EDGE = 58;
+/* ——— Swipe verticale sui BORDI SINISTRO/DESTRO DEL DISPLAY → cambio sfondo istantaneo ——— */
+const BG_SWIPE_EDGE = 110;
 const BG_SWIPE_COMMIT = 0.24;
 let bgSideSwipe = null;
 
@@ -14661,7 +15534,7 @@ function neighborBgThemeId(step) {
   for (let k = 0; k < n; k += 1) {
     i = (i + dir + n * 8) % n;
     const id = BG_THEMES[i].id;
-    if (bgThemeAllowedForCurrentSkin(id)) return id;
+    if (bgThemeSelectable(id)) return id;
   }
   return bgThemeId;
 }
@@ -14689,16 +15562,21 @@ function bgSideSwipeBlocked() {
   return false;
 }
 
-/** Bordo sinistro del DISPLAY (viewport): funziona sempre, anche con impostazioni aperte. */
+/** Bordi sinistro/destro del DISPLAY (viewport): anche a impostazioni aperte.
+ *  Restituisce 'left' | 'right' | false. */
 function bgSideSwipeHitZone(clientX, clientY, hit) {
   const w = window.innerWidth || document.documentElement.clientWidth || 0;
   const h = window.innerHeight || document.documentElement.clientHeight || 0;
   if (w < 80 || h < 80) return false;
-  const edge = Math.max(44, Math.min(BG_SWIPE_EDGE, Math.round(w * 0.12)));
-  if (clientX > edge) return false;
+  /* Fascia più ampia (~20% per lato, max 110px) per partire più facilmente */
+  const edge = Math.max(64, Math.min(BG_SWIPE_EDGE, Math.round(w * 0.20)));
+  let side = null;
+  if (clientX <= edge) side = 'left';
+  else if (clientX >= w - edge) side = 'right';
+  else return false;
   if (clientY < 8 || clientY > h - 8) return false;
   if (hit?.closest?.('input, select, textarea, .knob, .vol-wrap, .tune-bridge, .alarm-ring-panel')) return false;
-  return true;
+  return side;
 }
 
 function ensureBgSwipeHint() {
@@ -14737,7 +15615,7 @@ function ensureBgSwipeBlur() {
 function bgSwipeHideHint() {
   const hint = document.getElementById('bgSwipeHint');
   if (!hint) return;
-  hint.classList.remove('is-on', 'is-from-top', 'is-from-bottom', 'is-ready');
+  hint.classList.remove('is-on', 'is-from-top', 'is-from-bottom', 'is-side-left', 'is-side-right', 'is-ready');
   const pull = hint.querySelector('.bg-swipe-pull');
   if (pull) {
     pull.style.height = '';
@@ -14753,10 +15631,13 @@ function bgSwipeArmHint(d, step) {
   d.hint = dom.hint;
   d.pull = dom.pull;
   /* Swipe giù → freccia dall'alto che si tira verso il basso.
-     Swipe su → freccia dal basso che si tira verso l'alto. */
+     Swipe su → freccia dal basso che si tira verso l'alto.
+     Hint sul bordo da cui è partito il gesto (sinistra o destra). */
   d.hint.classList.add('is-on');
   d.hint.classList.toggle('is-from-top', step > 0);
   d.hint.classList.toggle('is-from-bottom', step < 0);
+  d.hint.classList.toggle('is-side-right', d.side === 'right');
+  d.hint.classList.toggle('is-side-left', d.side !== 'right');
   d.hint.classList.remove('is-ready');
   if (d.pull) {
     d.pull.style.transition = 'none';
@@ -14818,7 +15699,8 @@ function onBgSideSwipePointerDown(event) {
   if (event.pointerType === 'mouse' && event.button !== 0) return;
   if (bgSideSwipe && !bgSideSwipe.armed && !bgSideSwipe.busy) bgSideSwipe = null;
   if (bgSideSwipeBlocked()) return;
-  if (!bgSideSwipeHitZone(event.clientX, event.clientY, event.target)) return;
+  const side = bgSideSwipeHitZone(event.clientX, event.clientY, event.target);
+  if (!side) return;
   bgSideSwipe = {
     id: event.pointerId,
     startedAt: performance.now(),
@@ -14827,6 +15709,7 @@ function onBgSideSwipePointerDown(event) {
     lastY: event.clientY,
     lastT: performance.now(),
     vy: 0,
+    side,
     armed: false,
     busy: false,
     step: 0,
@@ -14931,13 +15814,29 @@ function openRadiosPane(on, opts = {}) {
   scheduleRemoteState();
 }
 
-/* ——— Modifica display (solo Vintage 50): sposta / ridimensiona baia impostazioni ——— */
+/* ——— Modifica display (Vintage 50 + Mini 50): sposta / ridimensiona baia impostazioni ——— */
 const DISPLAY_EDIT_KEY = 'mytuner-display-edit-on';
 const V50_SETTINGS_BAY_KEY = 'mytuner-v50-settings-bay';
+const M50_SETTINGS_BAY_KEY = 'mytuner-m50-settings-bay';
 const V50_SETTINGS_BAY_DEFAULT = { left: 55.54, top: 10.78, width: 36.62, height: 43.73 };
+const M50_SETTINGS_BAY_DEFAULT = { left: 20.0, top: 28.5, width: 43.5, height: 44.5 };
 let displayEditOn = false;
 let bayMarqueeMode = false;
 let bayDrag = null;
+
+function canEditDisplaySkin(skinId = radioSkinId) {
+  return skinId === 'vintage50' || skinId === 'mini50';
+}
+
+function settingsBayStorageKey(skinId = radioSkinId) {
+  return skinId === 'mini50' ? M50_SETTINGS_BAY_KEY : V50_SETTINGS_BAY_KEY;
+}
+
+function settingsBayDefault(skinId = radioSkinId) {
+  return skinId === 'mini50'
+    ? { ...M50_SETTINGS_BAY_DEFAULT }
+    : { ...V50_SETTINGS_BAY_DEFAULT };
+}
 
 function readDisplayEditOn() {
   try { return localStorage.getItem(DISPLAY_EDIT_KEY) === '1'; } catch (e) { return false; }
@@ -14945,12 +15844,13 @@ function readDisplayEditOn() {
 function writeDisplayEditOn(on) {
   try { localStorage.setItem(DISPLAY_EDIT_KEY, on ? '1' : '0'); } catch (e) { /* ignore */ }
 }
-function readV50SettingsBayRect() {
+function readSettingsBayRect(skinId = radioSkinId) {
+  const fallback = settingsBayDefault(skinId);
   try {
-    const raw = localStorage.getItem(V50_SETTINGS_BAY_KEY);
-    if (!raw) return { ...V50_SETTINGS_BAY_DEFAULT };
+    const raw = localStorage.getItem(settingsBayStorageKey(skinId));
+    if (!raw) return fallback;
     const o = JSON.parse(raw);
-    if (!o || typeof o.left !== 'number') return { ...V50_SETTINGS_BAY_DEFAULT };
+    if (!o || typeof o.left !== 'number') return fallback;
     return {
       left: clamp(o.left, 0, 95),
       top: clamp(o.top, 0, 95),
@@ -14958,11 +15858,22 @@ function readV50SettingsBayRect() {
       height: clamp(o.height, 12, 100)
     };
   } catch (e) {
-    return { ...V50_SETTINGS_BAY_DEFAULT };
+    return fallback;
   }
 }
-function writeV50SettingsBayRect(rect) {
-  try { localStorage.setItem(V50_SETTINGS_BAY_KEY, JSON.stringify(rect)); } catch (e) { /* ignore */ }
+function writeSettingsBayRect(rect, skinId = radioSkinId) {
+  try { localStorage.setItem(settingsBayStorageKey(skinId), JSON.stringify(rect)); } catch (e) { /* ignore */ }
+}
+/* Compat: chiamate legacy Vintage */
+function readV50SettingsBayRect() { return readSettingsBayRect('vintage50'); }
+function writeV50SettingsBayRect(rect) { writeSettingsBayRect(rect, 'vintage50'); }
+
+function clearSettingsBayInline(bay) {
+  if (!bay) return;
+  bay.classList.remove('has-custom-rect');
+  ['left', 'top', 'width', 'height', 'right', 'bottom'].forEach((prop) => {
+    bay.style.removeProperty(prop);
+  });
 }
 
 function applySettingsBayLayoutTo(bay, skinId) {
@@ -14970,24 +15881,20 @@ function applySettingsBayLayoutTo(bay, skinId) {
   bay.classList.remove('is-screen-frozen');
   bay.style.position = '';
   bay.style.zIndex = '';
-  if (skinId !== 'vintage50') {
-    bay.classList.remove('has-custom-rect');
-    bay.style.left = '';
-    bay.style.top = '';
-    bay.style.width = '';
-    bay.style.height = '';
-    bay.style.right = '';
-    bay.style.bottom = '';
+  if (!canEditDisplaySkin(skinId)) {
+    clearSettingsBayInline(bay);
     return;
   }
-  const r = readV50SettingsBayRect();
+  const r = readSettingsBayRect(skinId);
   bay.classList.add('has-custom-rect');
-  bay.style.left = `${r.left}%`;
-  bay.style.top = `${r.top}%`;
-  bay.style.width = `${r.width}%`;
-  bay.style.height = `${r.height}%`;
-  bay.style.right = 'auto';
-  bay.style.bottom = 'auto';
+  /* Mini 50 ha regole CSS con !important: serve setProperty important */
+  const important = skinId === 'mini50' ? 'important' : undefined;
+  bay.style.setProperty('left', `${r.left}%`, important);
+  bay.style.setProperty('top', `${r.top}%`, important);
+  bay.style.setProperty('width', `${r.width}%`, important);
+  bay.style.setProperty('height', `${r.height}%`, important);
+  bay.style.setProperty('right', 'auto', important);
+  bay.style.setProperty('bottom', 'auto', important);
 }
 
 function applyV50SettingsBayRect() {
@@ -15013,14 +15920,14 @@ function bayRectToPercent(leftPx, topPx, widthPx, heightPx) {
 function saveBayFromElement() {
   const bay = document.getElementById('settingsBay');
   const g = glassRectForBay();
-  if (!bay || !g) return;
+  if (!bay || !g || !canEditDisplaySkin()) return;
   const r = bay.getBoundingClientRect();
   const pct = bayRectToPercent(r.left, r.top, r.width, r.height);
   if (!pct) return;
   /* Evita overflow oltre il glass */
   if (pct.left + pct.width > 100) pct.width = 100 - pct.left;
   if (pct.top + pct.height > 100) pct.height = 100 - pct.top;
-  writeV50SettingsBayRect(pct);
+  writeSettingsBayRect(pct);
   applyV50SettingsBayRect();
 }
 
@@ -15031,7 +15938,7 @@ function syncDisplayEditUi() {
   const hint = document.getElementById('editDisplayHint');
   const rim = document.getElementById('btnSettingsBayRimodula');
   const bay = document.getElementById('settingsBay');
-  const canEdit = radioSkinId === 'vintage50';
+  const canEdit = canEditDisplaySkin();
   const active = Boolean(displayEditOn);
 
   banner?.classList.toggle('is-hidden', !active);
@@ -15044,11 +15951,12 @@ function syncDisplayEditUi() {
   }
   if (lab) lab.textContent = active ? 'DISATTIVA' : 'ATTIVA';
   if (hint) {
+    const skinLab = radioSkinId === 'mini50' ? 'Mini 50' : 'Vintage 50';
     hint.textContent = canEdit
       ? (active
         ? 'Sposta dal centro, ridimensiona dagli angoli, o tocca RIMODULA per ridisegnare il riquadro.'
-        : 'Attiva per spostare e ridimensionare il riquadro impostazioni sulla cassa Vintage.')
-      : 'Passa a Vintage 50 per attivare Modifica display.';
+        : `Attiva per spostare e ridimensionare il riquadro impostazioni sulla ${skinLab}.`)
+      : 'Disponibile su Vintage 50 e Mini 50.';
   }
 
   const showChrome = active && canEdit && isMonitorSettingsOpen();
@@ -15060,8 +15968,8 @@ function syncDisplayEditUi() {
 
 function setDisplayEditOn(on) {
   const want = Boolean(on);
-  if (want && radioSkinId !== 'vintage50') {
-    flash('SOLO VINTAGE 50', true);
+  if (want && !canEditDisplaySkin()) {
+    flash('SOLO VINTAGE / MINI 50', true);
     syncDisplayEditUi();
     return;
   }
@@ -15071,6 +15979,8 @@ function setDisplayEditOn(on) {
     bayMarqueeMode = false;
     const mq = document.getElementById('settingsBayMarquee');
     mq?.classList.add('is-hidden');
+  } else {
+    applyV50SettingsBayRect();
   }
   syncDisplayEditUi();
   scheduleRemoteState();
@@ -15332,8 +16242,8 @@ document.getElementById('btnEdit3dSave')?.addEventListener('click', (event) => {
 document.getElementById('btnEditDisplayToggle')?.addEventListener('click', (event) => {
   event.stopPropagation();
   playKeyClick();
-  if (!displayEditOn && radioSkinId !== 'vintage50') {
-    flash('SOLO VINTAGE 50', true);
+  if (!displayEditOn && !canEditDisplaySkin()) {
+    flash('SOLO VINTAGE / MINI 50', true);
     return;
   }
   setDisplayEditOn(!displayEditOn);
@@ -15409,15 +16319,14 @@ const CAROUSEL_PREFERRED_ORDER = [
 ];
 
 function isAnimatableTheme(t) {
-  if (!t) return false;
+  if (!t || t.disabled) return false;
   if (t.approach && ((t.approach3d && t.approachModel) || (t.approachVideo && t.videoBg))) return true;
   if (t.clickZoom && t.image) return true;
   return false;
 }
 
 function approach3dThemes() {
-  const skip = SKIP_BG_THEME_IDS_BY_SKIN[radioSkinId];
-  const eligible = BG_THEMES.filter((t) => isAnimatableTheme(t) && (!skip || !skip.has(t.id)));
+  const eligible = BG_THEMES.filter((t) => isAnimatableTheme(t) && bgThemeSelectable(t.id));
   /* Ordina secondo la sequenza intervallata: i due temi video ballo NON sono mai adiacenti. */
   const byId = new Map(eligible.map((t) => [t.id, t]));
   const ordered = [];
@@ -15956,7 +16865,7 @@ document.getElementById('animCarouselSecRow')?.addEventListener('click', (event)
 document.getElementById('btnSettingsBayRimodula')?.addEventListener('click', (event) => {
   event.stopPropagation();
   playKeyClick();
-  if (!displayEditOn || radioSkinId !== 'vintage50') return;
+  if (!displayEditOn || !canEditDisplaySkin()) return;
   bayMarqueeMode = true;
   flash('DISEGNA RIQUADRO', true);
   syncDisplayEditUi();
@@ -15969,7 +16878,7 @@ document.getElementById('btnSettingsBayRimodula')?.addEventListener('click', (ev
   if (!bay || !panel) return;
 
   function canManipulate() {
-    return displayEditOn && radioSkinId === 'vintage50' && isMonitorSettingsOpen() && !bayMarqueeMode;
+    return displayEditOn && canEditDisplaySkin() && isMonitorSettingsOpen() && !bayMarqueeMode;
   }
 
   function onBayPointerDown(event) {
@@ -16028,10 +16937,11 @@ document.getElementById('btnSettingsBayRimodula')?.addEventListener('click', (ev
     }
     const pct = bayRectToPercent(left, top, width, height);
     if (!pct) return;
-    bay.style.left = `${pct.left}%`;
-    bay.style.top = `${pct.top}%`;
-    bay.style.width = `${pct.width}%`;
-    bay.style.height = `${pct.height}%`;
+    const important = radioSkinId === 'mini50' ? 'important' : undefined;
+    bay.style.setProperty('left', `${pct.left}%`, important);
+    bay.style.setProperty('top', `${pct.top}%`, important);
+    bay.style.setProperty('width', `${pct.width}%`, important);
+    bay.style.setProperty('height', `${pct.height}%`, important);
   }
 
   function onBayPointerUp(event) {
@@ -16049,7 +16959,7 @@ document.getElementById('btnSettingsBayRimodula')?.addEventListener('click', (ev
   /* Rimodula: selezione a rettangolo (come mouse destro Windows) */
   let mq = null;
   function onMarqueeDown(event) {
-    if (!bayMarqueeMode || !displayEditOn || radioSkinId !== 'vintage50') return;
+    if (!bayMarqueeMode || !displayEditOn || !canEditDisplaySkin()) return;
     if (event.target.closest?.('#btnSettingsBayRimodula, .settings-bay-handle, .monitor-settings button')) return;
     const g = glassRectForBay();
     if (!g) return;
@@ -16103,7 +17013,7 @@ document.getElementById('btnSettingsBayRimodula')?.addEventListener('click', (ev
         height
       );
       if (pct) {
-        writeV50SettingsBayRect(pct);
+        writeSettingsBayRect(pct);
         applyV50SettingsBayRect();
         flash('RIQUADRO SALVATO', true);
       }
@@ -17485,9 +18395,16 @@ function settingsNav(dir) {
     const n = items.length;
     if (!n) return;
     const d = String(dir || '').toLowerCase();
-    if (d === 'up' || d === 'left') bgThemeFocus = (bgThemeFocus - 1 + n) % n;
-    else if (d === 'down' || d === 'right') bgThemeFocus = (bgThemeFocus + 1) % n;
-    else return;
+    const step = (d === 'up' || d === 'left') ? -1 : ((d === 'down' || d === 'right') ? 1 : 0);
+    if (!step) return;
+    let i = bgThemeFocus;
+    for (let k = 0; k < n; k += 1) {
+      i = (i + step + n) % n;
+      if (!items[i].disabled && !items[i].classList.contains('is-disabled')) {
+        bgThemeFocus = i;
+        break;
+      }
+    }
     paintBgThemeFocus();
     scheduleRemoteState();
     return;
@@ -17760,7 +18677,9 @@ function settingsEnter() {
   }
   if (isBgPaneOpen()) {
     const items = [...document.querySelectorAll('#bgThemeList .bg-theme-item')];
-    const id = items[bgThemeFocus]?.dataset?.id;
+    const item = items[bgThemeFocus];
+    if (!item || item.disabled || item.classList.contains('is-disabled')) return;
+    const id = item.dataset?.id;
     if (id !== undefined) selectBgTheme(id);
     return;
   }
@@ -18374,6 +19293,7 @@ function remoteSnapshot() {
     castPickerOpen: Boolean(castUi.pickerOpen || isCastPickerOpen()),
     castFocus: castUi.focus,
     castCount: castUi.routes.length,
+    castListMode: castUi.listMode || 'main',
     /* Lista casse/gruppi per popup telecomando (click diretto) */
     castRoutes: (castUi.routes || []).slice(0, 40).map((r) => ({
       id: String(r?.id || ''),
@@ -18381,7 +19301,10 @@ function remoteSnapshot() {
       description: String(r?.description || ''),
       selected: Boolean(r?.selected),
       connecting: Boolean(r?.connecting),
-      group: Boolean(r?.group)
+      group: Boolean(r?.group),
+      folder: Boolean(r?.folder),
+      more: Boolean(r?.more),
+      back: Boolean(r?.back)
     })),
     settingsOpen: isMonitorSettingsOpen(),
     settingsEditor: isDeviceNameEditorOpen() || isAlarmEditorOpen() || isStationsPaneOpen(),

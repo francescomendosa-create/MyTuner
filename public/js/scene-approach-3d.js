@@ -320,7 +320,12 @@ export function playApproach3D(opts = {}) {
     liveDomFace = false,
     onFaceQuad = null,
     /* Avvio app: salta la carrellata e parcheggia subito la camera all’arrivo. */
-    startParked = false
+    startParked = false,
+    /* Ballo salotto: solo la radio 3D, trasparente, sopra il video. Camera esterna. */
+    videoPlate = false,
+    getFarRect = null,
+    getNearRect = null,
+    initialT = 0
   } = opts;
 
   const isWorkshop = preset === 'falegname';
@@ -333,7 +338,9 @@ export function playApproach3D(opts = {}) {
     : (isWorkshop ? 3072 / 1290 : 1024 / 636);
 
   const root = document.createElement('div');
-  root.className = 'scene-approach scene-approach-3d';
+  root.className = videoPlate
+    ? 'scene-approach scene-approach-3d is-video-plate'
+    : 'scene-approach scene-approach-3d';
   root.setAttribute('aria-hidden', 'true');
   const canvasHost = document.createElement('div');
   canvasHost.className = 'scene-approach-3d-host';
@@ -344,7 +351,7 @@ export function playApproach3D(opts = {}) {
   try {
     renderer = new THREE.WebGLRenderer({
       antialias: true,
-      alpha: false,
+      alpha: Boolean(videoPlate),
       powerPreference: 'high-performance',
       failIfMajorPerformanceCaveat: false,
       /* Screenshot freeze (falegname + soggiorno parked) nello stesso frame del render. */
@@ -367,16 +374,17 @@ export function playApproach3D(opts = {}) {
   /* Reinhard tiene i colori della texture, senza lo schiacciamento scuro di ACES. */
   renderer.toneMapping = THREE.ReinhardToneMapping;
   renderer.toneMappingExposure = useWorld ? 1.28 : (isWorkshop ? 1.12 : 1.5);
-  renderer.shadowMap.enabled = !isWorkshop;
+  renderer.shadowMap.enabled = !isWorkshop && !videoPlate;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   /* Opaco: letterbox nero, così non si vede lo screenshot CSS sotto durante lo zoom. */
-  if (isWorkshop) renderer.setClearColor(0x000000, 1);
+  if (videoPlate) renderer.setClearColor(0x000000, 0);
+  else if (isWorkshop) renderer.setClearColor(0x000000, 1);
   canvasHost.appendChild(renderer.domElement);
 
   const maxAniso = Math.min(16, renderer.capabilities.getMaxAnisotropy?.() || 8);
 
   const scene = new THREE.Scene();
-  scene.background = isWorkshop ? null : new THREE.Color(0x1f1710);
+  scene.background = (isWorkshop || videoPlate) ? null : new THREE.Color(0x1f1710);
 
   /* Costruito in boot() al frame successivo per non sommare PMREM + creazione WebGL. */
   let envRT = null;
@@ -446,6 +454,8 @@ export function playApproach3D(opts = {}) {
   let endTimer = 0;
   let arriveFired = false;
   let lastT = 0;
+  let videoPlateT = Math.max(0, Math.min(1, Number(initialT) || 0));
+  let videoPlateReady = false;
   let pausedAt = 0;
   let fastZoom = null; /* { fromT, startAt, durMs, gentle } */
   let pendingFastZoom = null;
@@ -2511,6 +2521,95 @@ export function playApproach3D(opts = {}) {
     const ay = radioAnchor.y;
     const az = radioFrontZ;
 
+    /* Ballo: radio ferma e dritta. Lontano la camera è un filo più alta (si vede il tetto). Vicino è frontale. */
+    if (videoPlate && !editPose) {
+      applyLivePoseToModel();
+      const face = radioFaceCenter.lengthSq() > 1e-8
+        ? radioFaceCenter.clone()
+        : new THREE.Vector3(ax, ay, az);
+      const front = getRadioFrontNormal(_frontVec).clone();
+      const faceCorners = (liveDomFace && isLiveDomFaceModel() && modelRootRef) ? getLiveFaceLocalCorners() : null;
+      let effH = radioH;
+      let effW = radioW;
+      let exactFaceCenter = null;
+      if (faceCorners) {
+        modelRootRef.updateMatrixWorld(true);
+        const pTL = faceCorners[0].clone().applyMatrix4(modelRootRef.matrixWorld);
+        const pTR = faceCorners[1].clone().applyMatrix4(modelRootRef.matrixWorld);
+        const pBL = faceCorners[2].clone().applyMatrix4(modelRootRef.matrixWorld);
+        const pBR = faceCorners[3].clone().applyMatrix4(modelRootRef.matrixWorld);
+        effW = Math.max(1e-4, pTL.distanceTo(pTR));
+        effH = Math.max(1e-4, pTL.distanceTo(pBL));
+        exactFaceCenter = pTL.add(pTR).add(pBL).add(pBR).multiplyScalar(0.25);
+      }
+      const readRect = (fn, fallback) => {
+        try {
+          const r = typeof fn === 'function' ? fn() : null;
+          if (r && r.width > 40 && r.height > 30) {
+            return { left: r.left, top: r.top, width: r.width, height: r.height };
+          }
+        } catch (e) { /* ignore */ }
+        return fallback;
+      };
+      const nearFallback = (rect && rect.width > 60 && rect.height > 40)
+        ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
+        : { left: vw * 0.08, top: vh * 0.08, width: vw * 0.84, height: vh * 0.78 };
+      const nearRect = readRect(getNearRect, nearFallback);
+      const farR = readRect(getFarRect, {
+        left: vw * 0.28,
+        top: vh * 0.42,
+        width: vw * 0.44,
+        height: vh * 0.36
+      });
+      const place = (screen, fitW, fitH, elev, target, pull = 1) => {
+        const fH = THREE.MathUtils.clamp(screen.height / vh, 0.08, 0.96);
+        const fW = THREE.MathUtils.clamp(screen.width / vw, 0.08, 0.96);
+        const dH = fitH / (2 * tanHalf * fH);
+        const dW = fitW / (2 * tanHalf * aspect * fW);
+        let dist = Math.max(0.35, (dH + dW) * 0.5);
+        dist /= Math.max(0.78, Math.cos(elev));
+        dist *= pull;
+        const dir = front.clone();
+        const c = Math.cos(elev);
+        dir.x *= c;
+        dir.y = Math.sin(elev);
+        dir.z *= c;
+        if (dir.lengthSq() < 1e-6) dir.set(0, Math.sin(elev), Math.cos(elev));
+        dir.normalize();
+        const look = target.clone();
+        const cam = look.clone().addScaledVector(dir, dist);
+        const offYpx = (screen.top + screen.height * 0.5) - vh * 0.5;
+        const offXpx = (screen.left + screen.width * 0.5) - vw * 0.5;
+        const visH = 2 * dist * tanHalf;
+        const visW = visH * aspect;
+        const dy = (offYpx / vh) * visH;
+        const dx = -(offXpx / vw) * visW;
+        look.x += dx;
+        look.y += dy;
+        cam.x += dx;
+        cam.y += dy;
+        return { look, cam, dist };
+      };
+      const near = place(nearRect, effW, effH, 0, exactFaceCenter || face);
+      /* Mini 50: inquadratura intera, già stabile. Classic e Vintage: stesso punto
+         (la facciata) da lontano e da vicino, così la radio non scivola. */
+      let far;
+      if (isMini50Model) {
+        const body = new THREE.Vector3(radioAnchor.x, radioYCenter, radioFrontZ - radioD * 0.5);
+        far = place(farR, radioW, radioH, 0.22, body, 1);
+      } else {
+        const anchor = exactFaceCenter || face;
+        far = place(farR, effW, effH, 0, anchor, 1);
+      }
+      lookEnd.copy(near.look);
+      camEnd.copy(near.cam);
+      lookStart.copy(far.look);
+      camStart.copy(far.cam);
+      camDistStart = far.dist;
+      worldCamArc = false;
+      return;
+    }
+
     /*
      * Posa custom / edit: radio ferma sulla posa.
      * Playback: SEMPRE dolly dalla stanza verso la radio (non riusare la cam di edit =
@@ -2885,6 +2984,24 @@ export function playApproach3D(opts = {}) {
       if (Math.abs(camera.fov - fovEnd) > 0.01) {
         camera.fov = fovEnd;
         camera.updateProjectionMatrix();
+      }
+    }
+    /* Classic e Vintage: inclinazione leggera, uniforme dall’inizio alla fine del viaggio. Mini 50 no. */
+    if (videoPlate && !isMini50Model) {
+      const tilt = 0.11 * (1 - THREE.MathUtils.clamp(t, 0, 1));
+      if (tilt > 0.001) {
+        const offset = camPos.clone().sub(lookPos);
+        const dist = Math.max(0.05, offset.length());
+        offset.multiplyScalar(1 / dist);
+        const horiz = Math.hypot(offset.x, offset.z);
+        const yawX = horiz > 1e-6 ? offset.x / horiz : 0;
+        const yawZ = horiz > 1e-6 ? offset.z / horiz : 1;
+        const elev = Math.asin(THREE.MathUtils.clamp(offset.y, -1, 1)) + tilt;
+        const ce = Math.cos(elev);
+        camPos.copy(lookPos).addScaledVector(
+          new THREE.Vector3(yawX * ce, Math.sin(elev), yawZ * ce),
+          dist
+        );
       }
     }
     if (![camPos.x, camPos.y, camPos.z, lookPos.x, lookPos.y, lookPos.z].every(Number.isFinite)) {
@@ -3264,7 +3381,9 @@ export function playApproach3D(opts = {}) {
       /* Lancia subito i fetch in parallelo, poi costruisce envRT mentre scarica. */
       const loadPromise = Promise.all(useWorld
         ? [loadGlb(modelUrl), loadGlb(worldUrl)]
-        : [
+        : videoPlate
+          ? [loadGlb(modelUrl)]
+          : [
             loadGlb(modelUrl),
             loadTexture(effectiveRoomUrl),
             loadTexture(roomWallUrl),
@@ -3283,12 +3402,12 @@ export function playApproach3D(opts = {}) {
 
       const loaded = await loadPromise;
       const gltf = loaded[0];
-      let texRoomEmpty = useWorld ? null : loaded[1];
-      if (!useWorld && !texRoomEmpty && effectiveRoomUrl !== roomEmptyUrl) {
+      let texRoomEmpty = (useWorld || videoPlate) ? null : loaded[1];
+      if (!useWorld && !videoPlate && !texRoomEmpty && effectiveRoomUrl !== roomEmptyUrl) {
         texRoomEmpty = await loadTexture(roomEmptyUrl);
       }
-      const texRoomWall = useWorld ? null : loaded[2];
-      const texRoomDetail = useWorld ? null : (loaded[3] || null);
+      const texRoomWall = (useWorld || videoPlate) ? null : loaded[2];
+      const texRoomDetail = (useWorld || videoPlate) ? null : (loaded[3] || null);
       const worldGltf = useWorld ? loaded[1] : null;
       if (disposed) return;
       /* Lascia un frame allo spettro/UI prima del clone/traverse pesante. */
@@ -3380,8 +3499,8 @@ export function playApproach3D(opts = {}) {
 
       modelRoot.traverse((obj) => {
         if (!obj.isMesh) return;
-        obj.castShadow = !useWorld;
-        obj.receiveShadow = !useWorld;
+        obj.castShadow = !useWorld && !videoPlate;
+        obj.receiveShadow = !useWorld && !videoPlate;
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
         mats.forEach((m) => {
           if (!m) return;
@@ -3546,6 +3665,34 @@ export function playApproach3D(opts = {}) {
         if (disposed) return;
       }
       calibrateCameraEndpoints();
+      if (videoPlate) {
+        try {
+          const contactTex = createContactShadowTexture();
+          const contactShadow = new THREE.Mesh(
+            new THREE.PlaneGeometry(Math.max(0.2, radioW * 1.05), Math.max(0.12, radioD * 1.2)),
+            new THREE.MeshBasicMaterial({
+              map: contactTex,
+              transparent: true,
+              depthWrite: false,
+              opacity: 0.5
+            })
+          );
+          contactShadow.rotation.x = -Math.PI / 2;
+          contactShadow.position.set(radioAnchor.x, 0.004, radioFrontZ - radioD * 0.45);
+          scene.add(contactShadow);
+        } catch (e) { /* ignore */ }
+        videoPlateReady = true;
+        root.classList.add('is-run', 'is-video-plate');
+        const spin = () => {
+          if (disposed) return;
+          lastT = videoPlateT;
+          applyCameraAt(videoPlateT);
+          holdRaf = window.requestAnimationFrame(spin);
+        };
+        holdRaf = window.requestAnimationFrame(spin);
+        try { onReady?.(); } catch (e) { /* ignore */ }
+        return;
+      }
       if (!useWorld) buildProjectedRoom(texRoomEmpty, texRoomWall, texRoomDetail);
 
       if (startParked && !editPose) {
@@ -3927,7 +4074,14 @@ export function playApproach3D(opts = {}) {
 
   return {
     stop: () => cleanup(),
-    setT: applyCameraAt,
+    setT: (t) => {
+      if (videoPlate) {
+        const n = Number(t);
+        videoPlateT = Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 0;
+        return;
+      }
+      applyCameraAt(t);
+    },
     setFace: applyGameplayFace,
     setPaused(on) {
       if (disposed || parkedAsBg || arriveFired) return;
@@ -3988,7 +4142,9 @@ export function playApproach3D(opts = {}) {
       cleanFaceRect = null;
       try {
         calibrateCameraEndpoints();
-        if (fastZoom) {
+        if (videoPlate) {
+          applyCameraAt(videoPlateT);
+        } else if (fastZoom) {
           applyCameraAt(lastT);
         } else if (startTime) {
           const elapsed = Math.max(0, performance.now() - startTime);

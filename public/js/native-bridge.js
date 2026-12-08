@@ -275,6 +275,10 @@
       return this._onCastEvent('castRoutes', handler);
     },
 
+    onCastLag(handler) {
+      return this._onCastEvent('castLag', handler);
+    },
+
     _onCastEvent(eventName, handler) {
       const p = this.castPlugin();
       if (!p?.addListener || typeof handler !== 'function') return () => {};

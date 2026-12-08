@@ -19,6 +19,7 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import com.google.android.gms.cast.MediaInfo;
 import com.google.android.gms.cast.MediaLoadRequestData;
 import com.google.android.gms.cast.MediaMetadata;
+import com.google.android.gms.cast.MediaStatus;
 import com.google.android.gms.cast.framework.CastContext;
 import com.google.android.gms.cast.framework.CastSession;
 import com.google.android.gms.cast.framework.SessionManager;
@@ -40,10 +41,13 @@ public class NativeCastPlugin extends Plugin {
     private boolean scanning = false;
     private final Handler main = new Handler(Looper.getMainLooper());
     private MediaInfo queuedLoad;
-    private boolean loadBusy = false;
-    private int inFlightGen = 0;
+    private RemoteMediaClient queuedClient;
     private int loadGen = 0;
     private volatile boolean userPaused = false;
+    private long loadSentAt = 0L;
+    private String pendingContentId = "";
+    private RemoteMediaClient.Callback playCallback;
+    private final Runnable sendQueuedLoad = this::sendQueuedLoadNow;
 
     @Override
     public void load() {
@@ -392,38 +396,68 @@ public class NativeCastPlugin extends Plugin {
         });
     }
 
-    /** Una sola load alla volta: l’ultima stazione scelta parte, le intermedie non restano in coda. */
+    /** L’ultima stazione parte subito: non si aspetta il buffer della precedente. */
     private void enqueueCastLoad(RemoteMediaClient client, MediaInfo info) {
         if (client == null || info == null) return;
         queuedLoad = info;
-        drainCastLoad(client);
+        queuedClient = client;
+        main.removeCallbacks(sendQueuedLoad);
+        main.postDelayed(sendQueuedLoad, 70);
     }
 
-    private void drainCastLoad(RemoteMediaClient client) {
-        if (loadBusy || queuedLoad == null || client == null) return;
+    private void sendQueuedLoadNow() {
         final MediaInfo info = queuedLoad;
+        final RemoteMediaClient client = queuedClient;
         queuedLoad = null;
-        loadBusy = true;
+        if (info == null || client == null) return;
         final int gen = ++loadGen;
-        inFlightGen = gen;
-        client.load(new MediaLoadRequestData.Builder()
-            .setMediaInfo(info)
-            .setAutoplay(true)
-            .build())
-            .setResultCallback(result -> main.post(() -> finishCastLoad(client, gen)));
-        main.postDelayed(() -> finishCastLoad(client, gen), 2500);
+        pendingContentId = info.getContentId() != null ? info.getContentId() : "";
+        loadSentAt = android.os.SystemClock.elapsedRealtime();
+        try {
+            /* stop() prima del load: evita che la cassa resti sullo stream precedente. */
+            try {
+                if (client.hasMediaSession()) client.stop();
+            } catch (Exception ignored) { }
+            client.load(new MediaLoadRequestData.Builder()
+                .setMediaInfo(info)
+                .setAutoplay(true)
+                .build());
+        } catch (Exception ignored) { }
+        watchCastStart(client, gen);
+        main.postDelayed(() -> nudgeCastPlay(client, gen), 350);
     }
 
-    private void finishCastLoad(RemoteMediaClient client, int gen) {
-        if (!loadBusy || inFlightGen != gen) return;
-        inFlightGen = 0;
-        loadBusy = false;
-        if (queuedLoad == null && !userPaused) {
-            try {
-                if (client != null && client.hasMediaSession() && !client.isPlaying()) client.play();
-            } catch (Exception ignored) { }
+    private void nudgeCastPlay(RemoteMediaClient client, int gen) {
+        if (gen != loadGen || userPaused || client == null) return;
+        try {
+            if (client.hasMediaSession() && !client.isPlaying()) client.play();
+        } catch (Exception ignored) { }
+    }
+
+    private void watchCastStart(RemoteMediaClient client, int gen) {
+        if (playCallback != null) {
+            try { client.unregisterCallback(playCallback); } catch (Exception ignored) { }
         }
-        drainCastLoad(client);
+        playCallback = new RemoteMediaClient.Callback() {
+            @Override
+            public void onStatusUpdated() {
+                if (gen != loadGen) return;
+                try {
+                    MediaStatus st = client.getMediaStatus();
+                    if (st == null || st.getPlayerState() != MediaStatus.PLAYER_STATE_PLAYING) return;
+                    MediaInfo now = st.getMediaInfo();
+                    String id = now != null && now.getContentId() != null ? now.getContentId() : "";
+                    if (!pendingContentId.isEmpty() && !pendingContentId.equals(id)) return;
+                    long lag = android.os.SystemClock.elapsedRealtime() - loadSentAt;
+                    JSObject o = new JSObject();
+                    o.put("ms", lag);
+                    notifyListeners("castLag", o);
+                    try { client.unregisterCallback(this); } catch (Exception ignored) { }
+                } catch (Exception ignored) { }
+            }
+        };
+        try { client.registerCallback(playCallback); } catch (Exception ignored) { }
+        try { client.requestStatus(); } catch (Exception ignored) { }
     }
 
     private RemoteMediaClient currentClient() {
