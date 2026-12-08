@@ -4392,6 +4392,15 @@ button {
 .spec-pause.is-ola-ready:not(.is-rolling) .spec-pause-ch-ground {
   animation: specPauseShadowFade 3.6s linear infinite;
 }
+/* Ombra non segue il rotolamento: sparisce e riappare solo a lettere in riga */
+.spec-pause.is-rolling .spec-pause-ch-ground {
+  opacity: 0 !important;
+  animation: none !important;
+  transition: opacity 0.15s ease;
+}
+.spec-pause:not(.is-rolling) .spec-pause-ch-ground {
+  transition: opacity 0.4s ease;
+}
 .spec-pause-ch[data-i="0"] {
   animation-delay: 0ms;
 }
@@ -4456,77 +4465,52 @@ button {
 .spec-pause-ch[data-i="4"] .spec-pause-ch-ground {
   animation-delay: 720ms;
 }
-/* Durante il roll: clip ai bordi (uscita sx / ingresso dx) */
+/* Durante il roll: clip ai bordi; guscio+ombra restano in sede */
 .spec-pause.is-rolling {
   overflow: hidden;
 }
 /*
-  Ruota che rotola: pivot in basso + traslazione e rotazione proporzionali
-  (velocità costante). Wrap senza fade: mentre alcune escono, altre rientrano.
+  Solo il glifo rotola (ruota sul bordo basso). Tutte le lettere insieme
+  così tornano in riga; fine a multiplo di 360° = dritte.
 */
-.spec-pause.is-rolling .spec-pause-ch {
-  transform-origin: 50% 92%;
-}
-.spec-pause.is-rolling .spec-pause-ch[data-i="0"] {
-  animation: specPauseRoll 3.2s linear both;
-  animation-delay: 0ms;
-}
-.spec-pause.is-rolling .spec-pause-ch[data-i="1"] {
-  animation: specPauseRoll 3.2s linear both;
-  animation-delay: 140ms;
-}
-.spec-pause.is-rolling .spec-pause-ch[data-i="2"] {
-  animation: specPauseRoll 3.2s linear both;
-  animation-delay: 280ms;
-}
-.spec-pause.is-rolling .spec-pause-ch[data-i="3"] {
-  animation: specPauseRoll 3.2s linear both;
-  animation-delay: 420ms;
-}
-.spec-pause.is-rolling .spec-pause-ch[data-i="4"] {
-  animation: specPauseRoll 3.2s linear both;
-  animation-delay: 560ms;
+.spec-pause.is-rolling .spec-pause-ch-glyph {
+  transform-origin: 50% 100%;
+  animation:
+    specPauseRoll 2.8s linear both,
+    specPauseColorFlow 6.8s linear infinite !important;
+  animation-delay: 0ms, 0ms !important;
 }
 @keyframes specPauseRoll {
   0% {
-    transform: translate(-50%, 50%) rotate(0deg);
+    transform: translate3d(0, 0, 0) rotate(0deg);
   }
-  8% {
-    transform: translate(calc(-50% - 10vw), 50%) rotate(-120deg);
-  }
-  16% {
-    transform: translate(calc(-50% - 22vw), 50%) rotate(-260deg);
+  12% {
+    transform: translate3d(-18vw, 0, 0) rotate(-180deg);
   }
   24% {
-    transform: translate(calc(-50% - 36vw), 50%) rotate(-420deg);
+    transform: translate3d(-36vw, 0, 0) rotate(-360deg);
   }
-  32% {
-    transform: translate(calc(-50% - 52vw), 50%) rotate(-600deg);
-  }
-  40% {
-    transform: translate(calc(-50% - 70vw), 50%) rotate(-800deg);
-  }
-  /* stesso angolo → rientra da destra ancora in rotolamento */
-  40.01% {
-    transform: translate(calc(-50% + 70vw), 50%) rotate(-800deg);
+  36% {
+    transform: translate3d(-54vw, 0, 0) rotate(-540deg);
   }
   48% {
-    transform: translate(calc(-50% + 52vw), 50%) rotate(-980deg);
+    transform: translate3d(-72vw, 0, 0) rotate(-720deg);
   }
-  56% {
-    transform: translate(calc(-50% + 36vw), 50%) rotate(-1140deg);
+  /* wrap continuo, stesso angolo */
+  48.01% {
+    transform: translate3d(72vw, 0, 0) rotate(-720deg);
   }
-  64% {
-    transform: translate(calc(-50% + 22vw), 50%) rotate(-1280deg);
+  60% {
+    transform: translate3d(54vw, 0, 0) rotate(-900deg);
   }
   72% {
-    transform: translate(calc(-50% + 10vw), 50%) rotate(-1400deg);
+    transform: translate3d(36vw, 0, 0) rotate(-1080deg);
   }
-  82% {
-    transform: translate(calc(-50% + 3vw), 50%) rotate(-1500deg);
+  84% {
+    transform: translate3d(18vw, 0, 0) rotate(-1260deg);
   }
   100% {
-    transform: translate(-50%, 50%) rotate(-1600deg);
+    transform: translate3d(0, 0, 0) rotate(-1440deg);
   }
 }
 @keyframes specPauseOla {

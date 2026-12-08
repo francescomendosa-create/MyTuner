@@ -1,4 +1,4 @@
-const APP_VERSION = 'v641';
+const APP_VERSION = 'v643';
 /* PROVA Classic 70/80: facciata gameplay live proiettata 3D sul cabinet (false = torna esatto a v446) */
 const CLASSIC_LIVE_FACE_3D = true;
 
@@ -89,7 +89,7 @@ const AUDIO_BY_NAME = [
   { re: /^radio\s*ibiza$/i, url: 'http://wma08.fluidstream.net:5010/;stream.aac' },
   /* RDS: AAC64 HLS (leggero) — l’Icecast 256k apriva troppo lento */
   { re: /^rds(\s*100%?\s*grandi\s*successi)?(\s+social(\s+tv)?)?$|^rds\s*[-–]\s*radio\s*dimensione\s*suono$/i, url: 'https://stream.rds.radio/audio/rds.stream_aac64/playlist.m3u8' },
-  { re: /^rtl\s*102\.?\s*5$/i, url: 'https://stream.rcast.net/210096' },
+  { re: /^rtl\s*102\.?\s*5$/i, url: 'https://streamingv2.shoutcast.com/rtl-1025' },
   { re: /^radio\s*freccia$/i, url: 'https://dd782ed59e2a4e86aabf6fc508674b59.msvdn.net/live/S3160845/0tuSetc8UFkF/playlist_audio.m3u8' },
   /* Zeta: HLS CDN (Shoutcast da worker spesso non apre) */
   { re: /^radio\s*zeta\b/i, url: 'https://streamcdnb1-dd782ed59e2a4e86aabf6fc508674b59.msvdn.net/live/S9346184/XEx1LqlYbNic/playlist_audio.m3u8' },
@@ -595,7 +595,7 @@ const FALLBACK = {
     { name: 'Radio Kiss Kiss', url: 'https://ice07.fluidstream.net/KissKiss.aac' },
     { name: 'Radio Ibiza', url: 'http://wma08.fluidstream.net:5010/;stream.aac' },
     { name: 'RDS', url: 'https://stream.rds.radio/audio/rds.stream_aac64/playlist.m3u8' },
-    { name: 'RTL 102.5', url: 'https://stream.rcast.net/210096' },
+    { name: 'RTL 102.5', url: 'https://streamingv2.shoutcast.com/rtl-1025' },
     { name: 'Radio Freccia', url: 'https://dd782ed59e2a4e86aabf6fc508674b59.msvdn.net/live/S3160845/0tuSetc8UFkF/playlist_audio.m3u8' },
     { name: 'Radio Zeta', url: 'https://streamcdnb1-dd782ed59e2a4e86aabf6fc508674b59.msvdn.net/live/S9346184/XEx1LqlYbNic/playlist_audio.m3u8' },
     { ...RADIO_MARTE },
@@ -7106,7 +7106,7 @@ const PAUSE_WORD_MID = 0.50;
 const PAUSE_WORD_EXIT_Y = 1.22;
 const PAUSE_OLA_DELAY_MS = 3000;
 const PAUSE_ROLL_EVERY_MS = 10000;
-const PAUSE_ROLL_MS = 4000;
+const PAUSE_ROLL_MS = 3000;
 const pauseWordY = [PAUSE_WORD_TOP, PAUSE_WORD_TOP, PAUSE_WORD_TOP, PAUSE_WORD_TOP, PAUSE_WORD_TOP];
 let pauseWordActive = false;
 let pauseWordExiting = false;
