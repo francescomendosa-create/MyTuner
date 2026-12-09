@@ -1,4 +1,6 @@
-const APP_VERSION = 'v702';
+const APP_VERSION = 'v705';
+/* Allineata a android/app/build.gradle versionName (fallback se App.getInfo non risponde). */
+const APP_NATIVE_VERSION = '2.94';
 /* PROVA Classic 70/80: facciata gameplay live proiettata 3D sul cabinet (false = torna esatto a v446) */
 const CLASSIC_LIVE_FACE_3D = true;
 
@@ -10841,7 +10843,23 @@ function paintDeviceNameLabel() {
   const input = document.getElementById('deviceNameInput');
   if (input) input.value = guessDeviceName();
   const verEl = document.getElementById('deviceVersionLab');
-  if (verEl) verEl.textContent = APP_VERSION;
+  if (!verEl) return;
+  const onNative = Boolean(
+    window.MyTunerNative?.isNative?.() || window.Capacitor?.isNativePlatform?.()
+  );
+  if (!onNative) {
+    verEl.textContent = APP_VERSION;
+    return;
+  }
+  verEl.textContent = `${APP_VERSION} · ${APP_NATIVE_VERSION}`;
+  const App = window.Capacitor?.Plugins?.App;
+  if (!App?.getInfo) return;
+  Promise.resolve(App.getInfo())
+    .then((info) => {
+      const nv = String(info?.version || '').trim();
+      if (nv) verEl.textContent = `${APP_VERSION} · ${nv}`;
+    })
+    .catch(() => {});
 }
 
 function settingsIconButtons() {
@@ -11255,7 +11273,10 @@ const BG_THEMES = [
     name: 'Natale',
     thumb: '/img/bg/natale-ambiente-thumb.jpg',
     image: '/img/bg/natale-ambiente-poster.jpg',
-    videoBg: '/img/bg/natale-ambiente.mp4',
+    videoBg: '/img/bg/natale-ambiente-loop.mp4',
+    /* Solo Natale: copertina poster + skip finché il WebView non ha un frame valido. */
+    videoSafeStart: true,
+    videoStartAt: 0.25,
     approach: true,
     approachVideo: 'in',
     videoRadio3d: true,
@@ -12554,8 +12575,93 @@ const sceneVideoBg = {
   active: false,
   src: '',
   root: null,
-  video: null
+  video: null,
+  cover: null,
+  startAt: 0,
+  safeStart: false,
+  revealGen: 0,
+  revealPending: false
 };
+
+function hideSceneVideoSurface() {
+  const video = sceneVideoBg.video;
+  const root = sceneVideoBg.root;
+  sceneVideoBg.revealPending = false;
+  if (video) video.classList.remove('is-ready');
+  if (root) root.classList.remove('is-live');
+}
+
+function armSceneVideoCover(theme) {
+  const cover = sceneVideoBg.cover;
+  const root = sceneVideoBg.root;
+  if (!cover || !root) return;
+  const useCover = Boolean(theme?.videoSafeStart && theme.image);
+  sceneVideoBg.safeStart = useCover;
+  root.classList.toggle('has-safe-cover', useCover);
+  if (useCover) {
+    cover.style.backgroundImage = `url("${theme.image}")`;
+    cover.hidden = false;
+  } else {
+    cover.style.backgroundImage = '';
+    cover.hidden = true;
+  }
+  hideSceneVideoSurface();
+}
+
+function revealSceneVideoIfPlaying() {
+  const video = sceneVideoBg.video;
+  const root = sceneVideoBg.root;
+  if (!video || !root || !sceneVideoBg.active) return;
+  if (video.paused || video.ended || video.readyState < 2) {
+    hideSceneVideoSurface();
+    return;
+  }
+  const skip = Number(sceneVideoBg.startAt) || 0;
+  if (skip > 0 && video.currentTime + 0.02 < skip) {
+    hideSceneVideoSurface();
+    try { video.currentTime = skip; } catch (e) { /* ignore */ }
+    return;
+  }
+
+  const showNow = () => {
+    if (!sceneVideoBg.active || video.paused || video.ended) return;
+    if (skip > 0 && video.currentTime + 0.02 < skip) return;
+    sceneVideoBg.revealPending = false;
+    video.classList.add('is-ready');
+    if (sceneVideoBg.safeStart) root.classList.add('is-live');
+  };
+
+  /* Natale: aspetta un frame decodificato reale prima di togliere la copertina. */
+  if (sceneVideoBg.safeStart) {
+    if (root.classList.contains('is-live') && video.classList.contains('is-ready')) return;
+    if (sceneVideoBg.revealPending) return;
+    sceneVideoBg.revealPending = true;
+    const gen = sceneVideoBg.revealGen;
+    const afterFrame = () => {
+      if (gen !== sceneVideoBg.revealGen || !sceneVideoBg.active) {
+        sceneVideoBg.revealPending = false;
+        return;
+      }
+      window.setTimeout(() => {
+        if (gen !== sceneVideoBg.revealGen) {
+          sceneVideoBg.revealPending = false;
+          return;
+        }
+        showNow();
+      }, 280);
+    };
+    if (typeof video.requestVideoFrameCallback === 'function') {
+      try {
+        video.requestVideoFrameCallback(() => afterFrame());
+        return;
+      } catch (e) { /* fallback sotto */ }
+    }
+    window.setTimeout(afterFrame, 320);
+    return;
+  }
+
+  showNow();
+}
 
 function ensureSceneVideoDom() {
   if (sceneVideoBg.root?.isConnected) return sceneVideoBg.root;
@@ -12571,27 +12677,44 @@ function ensureSceneVideoDom() {
   video.muted = true;
   video.defaultMuted = true;
   video.playsInline = true;
+  video.controls = false;
   video.preload = 'auto';
+  video.disablePictureInPicture = true;
   video.setAttribute('autoplay', '');
   video.setAttribute('loop', '');
   video.setAttribute('muted', '');
   video.setAttribute('playsinline', '');
   video.setAttribute('webkit-playsinline', '');
-  /* Solo quando sta davvero riproducendo: loadeddata sul WebView mostra
-     spesso un frame/icona di errore prima del primo fotogramma. */
-  video.addEventListener('playing', () => {
-    video.classList.add('is-ready');
+  video.setAttribute('controlslist', 'nodownload nofullscreen noremoteplayback');
+  video.removeAttribute('controls');
+
+  const cover = document.createElement('div');
+  cover.className = 'scene-video-cover';
+  cover.hidden = true;
+  cover.setAttribute('aria-hidden', 'true');
+
+  /* Solo quando sta davvero riproducendo oltre l’eventuale skip iniziale:
+     in pausa Android WebView disegna il bottone play sopra il frame. */
+  video.addEventListener('playing', revealSceneVideoIfPlaying);
+  video.addEventListener('timeupdate', revealSceneVideoIfPlaying);
+  video.addEventListener('seeked', revealSceneVideoIfPlaying);
+  video.addEventListener('pause', () => {
+    sceneVideoBg.revealGen += 1;
+    hideSceneVideoSurface();
   });
   video.addEventListener('error', () => {
-    video.classList.remove('is-ready');
+    sceneVideoBg.revealGen += 1;
+    hideSceneVideoSurface();
   });
 
   root.appendChild(video);
+  root.appendChild(cover);
   if (radio?.parentNode) radio.parentNode.insertBefore(root, radio);
   else document.body.appendChild(root);
 
   sceneVideoBg.root = root;
   sceneVideoBg.video = video;
+  sceneVideoBg.cover = cover;
   return root;
 }
 
@@ -12600,13 +12723,18 @@ function startSceneVideoBg(theme) {
   const root = ensureSceneVideoDom();
   const video = sceneVideoBg.video;
   sceneVideoBg.active = true;
-  /* Poster solo sul layer CSS: sul <video> Android mostra un’icona di errore in avvio. */
+  sceneVideoBg.startAt = Math.max(0, Number(theme.videoStartAt) || 0);
+  sceneVideoBg.revealGen += 1;
+  armSceneVideoCover(theme);
+  /* Poster sul layer CSS + copertina Natale: sul <video> Android mostra icona errore/play. */
   if (theme.image) {
     root.style.backgroundImage = `url("${theme.image}")`;
   } else {
     root.style.backgroundImage = '';
   }
   try { video.removeAttribute('poster'); } catch (e) { /* ignore */ }
+  try { video.removeAttribute('controls'); } catch (e) { /* ignore */ }
+  video.controls = false;
   root.classList.add('is-on');
   video.muted = true;
   video.defaultMuted = true;
@@ -12615,24 +12743,41 @@ function startSceneVideoBg(theme) {
   const nextSrc = `${theme.videoBg}?v=${APP_VERSION}`;
   if (sceneVideoBg.src !== nextSrc) {
     sceneVideoBg.src = nextSrc;
-    video.classList.remove('is-ready');
+    hideSceneVideoSurface();
     video.src = nextSrc;
     try { video.load(); } catch (e) { /* ignore */ }
   }
-  if (document.visibilityState !== 'hidden') {
+  const kick = () => {
+    const skip = sceneVideoBg.startAt;
+    if (skip > 0) {
+      try {
+        if (video.readyState >= 1 && video.currentTime < skip) video.currentTime = skip;
+      } catch (e) { /* ignore */ }
+    }
+    if (document.visibilityState === 'hidden') return;
     const p = video.play();
-    if (p) p.catch(() => { video.classList.remove('is-ready'); });
-  }
+    if (p) p.catch(() => { hideSceneVideoSurface(); });
+  };
+  if (video.readyState >= 1) kick();
+  else video.addEventListener('loadedmetadata', kick, { once: true });
 }
 
 function stopSceneVideoBg() {
   sceneVideoBg.active = false;
+  sceneVideoBg.startAt = 0;
+  sceneVideoBg.safeStart = false;
+  sceneVideoBg.revealGen += 1;
   if (sceneVideoBg.root) {
-    sceneVideoBg.root.classList.remove('is-on');
+    sceneVideoBg.root.classList.remove('is-on', 'is-live', 'has-safe-cover');
     sceneVideoBg.root.style.transform = '';
     sceneVideoBg.root.style.transformOrigin = '';
   }
+  if (sceneVideoBg.cover) {
+    sceneVideoBg.cover.hidden = true;
+    sceneVideoBg.cover.style.backgroundImage = '';
+  }
   if (sceneVideoBg.video) {
+    sceneVideoBg.video.classList.remove('is-ready');
     try { sceneVideoBg.video.pause(); } catch (e) { /* ignore */ }
   }
 }
@@ -13582,6 +13727,9 @@ window.addEventListener('click', (event) => {
 
 function pauseSceneVideoBg() {
   if (!sceneVideoBg.active || !sceneVideoBg.video) return;
+  /* In pausa il WebView disegna il bottone play: torna al poster/copertina. */
+  sceneVideoBg.revealGen += 1;
+  hideSceneVideoSurface();
   try { sceneVideoBg.video.pause(); } catch (e) { /* ignore */ }
 }
 
