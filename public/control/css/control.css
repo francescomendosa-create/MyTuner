@@ -1952,14 +1952,42 @@ body.is-station-browser .stage {
 }
 .cast-sheet-ico {
   flex-shrink: 0;
-  width: 28px;
-  height: 28px;
-  opacity: 0.9;
-  background: center / contain no-repeat;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23c9e6ff'%3E%3Cpath d='M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z'/%3E%3C/svg%3E");
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #f0d78a;
+  background:
+    radial-gradient(circle at 32% 28%, #3a3a3a, #121212 55%, #050505);
+  box-shadow:
+    inset 0 2px 3px rgba(255,255,255,0.18),
+    inset 0 -3px 6px rgba(0,0,0,0.65),
+    0 0 0 1.5px rgba(201, 165, 90, 0.35);
 }
-.cast-sheet-item.is-group .cast-sheet-ico {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23f2dc98'%3E%3Cpath d='M4 10v2h2v-2H4zm0 4v2h2v-2H4zm0-8v2h2V6H4zm4 4v2h12v-2H8zm0 4v2h12v-2H8zm0-8v2h12V6H8z'/%3E%3C/svg%3E");
+.cast-sheet-ico svg {
+  width: 58%;
+  height: 58%;
+  display: block;
+}
+.cast-sheet-item.is-folder .cast-sheet-ico {
+  color: #6a4e14;
+  background:
+    radial-gradient(circle at 34% 28%, #f6e6a8, #e2c45a 58%, #c9a43a);
+  box-shadow:
+    inset 0 2px 3px rgba(255, 255, 255, 0.35),
+    inset 0 -3px 5px rgba(90, 60, 10, 0.28),
+    0 0 0 1.5px rgba(201, 165, 90, 0.45);
+}
+.cast-sheet-item.is-tv .cast-sheet-ico {
+  border-radius: 10px;
+}
+.cast-sheet-item.is-selected .cast-sheet-ico {
+  box-shadow:
+    inset 0 2px 3px rgba(255,255,255,0.22),
+    inset 0 -3px 6px rgba(0,0,0,0.65),
+    0 0 0 2px #f0d78a,
+    0 0 10px rgba(240, 215, 138, 0.4);
 }
 .cast-sheet-meta {
   min-width: 0;

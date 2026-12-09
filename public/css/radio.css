@@ -477,6 +477,56 @@ button {
     linear-gradient(180deg, #2e2e2e 0%, #1a1a1a 14%, #101010 42%, #171717 72%, #0b0b0b 100%);
 }
 
+.radio.texture-wood:not(.skin-vintage50):not(.skin-mini50) > .chassis {
+  background-color: #3a2416;
+  background-image: url("/img/skins/classic-wood.jpg");
+  background-size: cover;
+  background-position: center;
+  box-shadow:
+    inset 0 0 0 2px #24140c,
+    inset 0 0 0 6px #7a4a28,
+    inset 0 0 0 8px #1a0e08,
+    0 18px 30px rgba(40, 18, 6, 0.45);
+}
+
+.radio.texture-wood:not(.skin-vintage50):not(.skin-mini50) .metal {
+  background-color: #8a5530;
+  background-image:
+    linear-gradient(165deg, rgba(255, 236, 210, 0.42) 0%, rgba(255, 220, 180, 0.08) 28%, transparent 46%),
+    url("/img/skins/classic-wood.jpg");
+  background-size: cover;
+  background-position: center;
+}
+
+.radio.texture-wood:not(.skin-vintage50):not(.skin-mini50) .metal::before {
+  background:
+    radial-gradient(90% 55% at 32% 0%, rgba(255, 244, 220, 0.38), transparent 58%),
+    radial-gradient(70% 40% at 80% 100%, rgba(60, 28, 12, 0.16), transparent 55%);
+}
+
+.texture-swatch {
+  display: block;
+  width: 58%;
+  aspect-ratio: 1.35;
+  margin: 4px auto 2px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28);
+}
+
+.texture-swatch-black {
+  background:
+    repeating-linear-gradient(180deg, rgba(255, 255, 255, 0.08) 0 1px, rgba(0, 0, 0, 0.25) 1px 2px),
+    linear-gradient(180deg, #3a3a3a, #111);
+}
+
+.texture-swatch-wood {
+  background: url("/img/skins/classic-wood.jpg") center / cover;
+}
+
+.monitor-texture-page .monitor-set-ico-btn.is-selected .texture-swatch {
+  box-shadow: 0 0 0 2px #f2d48a, inset 0 0 0 1px rgba(0, 0, 0, 0.4);
+}
+
 .metal::before {
   content: "";
   position: absolute;
@@ -664,8 +714,13 @@ button {
 .settings-bay > .settings-swipe-zone {
   pointer-events: auto;
 }
+/* Telecomando in impostazioni: la radio mostra lo sfondo, il telefono tiene il pannello. */
+.radio.is-settings-offscreen > .chassis .settings-bay {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
 .monitor-settings {
-  --settings-slide: 0.34s cubic-bezier(0.32, 0.72, 0, 1);
+  --settings-slide: 0.42s cubic-bezier(0.22, 0.8, 0.24, 1);
   position: absolute;
   inset: 0;
   width: 100%;
@@ -811,6 +866,10 @@ button {
   padding: clamp(10px, 2.4cqw, 18px) clamp(6px, 3cqw, 14px);
   min-height: 0;
 }
+#btnTextureSettings[hidden] {
+  display: none !important;
+}
+
 .monitor-set-ico-btn {
   appearance: none;
   border: 0;
@@ -841,12 +900,17 @@ button {
   grid-row: 2;
   justify-self: start;
 }
-/* Seconda home: RADIO / MODIFICA / ANIMAZIONE / SUONI */
+/* Seconda home: stessa griglia della prima (3 sopra). Sotto, due icone centrate. */
 #monitorHome2Body {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  justify-items: center;
-  align-content: center;
-  gap: clamp(14px, 3.4cqw, 22px) clamp(10px, 3cqw, 18px);
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+#monitorHome2Body > .monitor-set-ico-btn:nth-child(1) { grid-column: 1 / span 2; grid-row: 1; }
+#monitorHome2Body > .monitor-set-ico-btn:nth-child(2) { grid-column: 3 / span 2; grid-row: 1; }
+#monitorHome2Body > .monitor-set-ico-btn:nth-child(3) { grid-column: 5 / span 2; grid-row: 1; }
+#monitorHome2Body > .monitor-set-ico-btn:nth-child(4) { grid-column: 2 / span 2; grid-row: 2; }
+#monitorHome2Body > .monitor-set-ico-btn:nth-child(5) { grid-column: 4 / span 2; grid-row: 2; }
+#monitorHome2Body:not(:has(#btnTextureSettings:not([hidden]))) > #btnUiFxSettings {
+  grid-column: 3 / span 2;
 }
 #monitorRadiosBody {
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2167,13 +2231,50 @@ button {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: clamp(22px, 4.2cqw, 28px);
+  min-height: clamp(32px, 6.2cqw, 42px);
 }
 .monitor-cast-title {
   font-family: var(--label);
   letter-spacing: 0.18em;
-  font-size: clamp(0.62rem, 1.8cqw, 0.78rem);
+  font-size: clamp(0.78rem, 2.25cqw, 0.98rem);
   color: #f0d78a;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.monitor-cast-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+.monitor-cast-refresh {
+  appearance: none;
+  border: 0;
+  margin: 0;
+  padding: 6px 4px;
+  background: none;
+  color: #f0d78a;
+  font-family: var(--label);
+  font-size: clamp(0.78rem, 2.25cqw, 0.98rem);
+  letter-spacing: 0.12em;
+  line-height: 1;
+  white-space: nowrap;
+  flex: 0 0 auto;
+  min-height: clamp(32px, 6.2cqw, 42px);
+  cursor: pointer;
+}
+.monitor-cast-stage {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  touch-action: pan-y;
+}
+.monitor-cast.is-finger-drag .monitor-cast-stage,
+.monitor-cast.is-finger-snap .monitor-cast-stage {
+  touch-action: none;
 }
 .monitor-cast-list {
   display: flex;
@@ -2184,6 +2285,19 @@ button {
   padding: 2px 1px 8px;
   touch-action: pan-y;
   -webkit-overflow-scrolling: touch;
+  height: 100%;
+  min-height: 0;
+}
+.monitor-cast-list.is-peek {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  pointer-events: none;
+  z-index: 1;
+}
+.monitor-cast.is-finger-drag .monitor-cast-list.is-peek,
+.monitor-cast.is-finger-snap .monitor-cast-list.is-peek {
+  visibility: visible;
 }
 .monitor-cast-item {
   appearance: none;
@@ -2246,8 +2360,13 @@ button {
   letter-spacing: 0.06em;
 }
 .monitor-cast-item.is-folder .monitor-cast-ico {
-  border-color: rgba(200, 170, 90, 0.5);
-  color: #e8d39a;
+  color: #6a4e14;
+  background:
+    radial-gradient(circle at 34% 28%, #f6e6a8, #e2c45a 58%, #c9a43a);
+  box-shadow:
+    inset 0 2px 3px rgba(255, 255, 255, 0.35),
+    inset 0 -3px 5px rgba(90, 60, 10, 0.28),
+    0 0 0 1.5px rgba(201, 165, 90, 0.45);
 }
 .monitor-cast-item.is-primary .monitor-cast-name {
   color: #f3e6b8;
@@ -3239,6 +3358,39 @@ button {
 
 .needle::after { content: none; }
 
+/* Pallini memoria FM: solo radio accesa, Classic 70/80. Piccoli e luminosi. */
+.fm-preset-marks {
+  position: absolute;
+  left: calc(clamp(28px, 3.2vw, 42px) + clamp(2px, 0.3vw, 5px));
+  right: 0;
+  top: 18%;
+  height: 11%;
+  z-index: 5;
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+}
+.radio.is-on .fm-preset-marks {
+  visibility: visible;
+  opacity: 1;
+}
+.fm-preset-dot {
+  position: absolute;
+  top: 50%;
+  width: 2px;
+  height: 2px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(circle at 40% 30%, #fff8d8 0%, #ffe56a 45%, #ffb020 100%);
+  box-shadow:
+    0 0 3px rgba(255, 220, 90, 0.95),
+    0 0 6px rgba(255, 180, 40, 0.55);
+}
+.radio.skin-vintage50 .fm-preset-marks,
+.radio.skin-mini50 .fm-preset-marks {
+  display: none;
+}
+
 /* Ago visibile anche a radio spenta, ma spento (niente glow) */
 .radio:not(.is-on) .needle {
   opacity: 0.55;
@@ -3249,7 +3401,7 @@ button {
     inset 0 0 1px rgba(255, 255, 255, 0.08);
 }
 
-/* Icone stato a destra sul dial: WhatsApp subito prima della sveglia */
+/* Icone stato a destra sul dial: WhatsApp, sveglia, Cast */
 .dial-status-icos {
   position: absolute;
   right: 0.15em;
@@ -3346,9 +3498,10 @@ button {
   z-index: 8;
 }
 
-/* Sveglia LCD Casio: sempre visibile — spenta = incisa, armata = accesa */
+/* Sveglia / WhatsApp / Cast: spente = incise, accese = glow */
 .dial-alarm-ico,
-.dial-wa-ico {
+.dial-wa-ico,
+.dial-cast-ico {
   appearance: none;
   border: 0;
   position: relative;
@@ -3373,7 +3526,8 @@ button {
   display: grid !important;
 }
 .dial-alarm-ico svg,
-.dial-wa-ico svg {
+.dial-wa-ico svg,
+.dial-cast-ico svg {
   width: 100%;
   height: 100%;
   display: block;
@@ -3389,8 +3543,19 @@ button {
   opacity: 1;
 }
 .dial-alarm-ico:active,
-.dial-wa-ico:active {
+.dial-wa-ico:active,
+.dial-cast-ico:active {
   transform: scale(0.94);
+}
+/* Cast collegato: cassa accesa (anche radio spenta) */
+.dial-cast-ico.is-lit {
+  color: #f0c56a;
+  filter: drop-shadow(0 0 3px rgba(240, 197, 106, 0.6));
+}
+.radio:not(.is-on) .dial-cast-ico.is-lit {
+  color: #f0c56a;
+  filter: drop-shadow(0 0 3px rgba(240, 197, 106, 0.5));
+  opacity: 1;
 }
 
 /* WhatsApp: spenta = grigia; accesa = verde + badge conteggio */
@@ -4273,7 +4438,7 @@ button {
   padding: 2px 2px 0;
 }
 
-/* PAUSA a LED (Classic 70/80): nitida, viva, scende col picco */
+/* PAUSA a 7 segmenti (Classic 70/80): barre + cifre, 8 fantasma sotto come i quadranti */
 .spec-pause {
   position: absolute;
   inset: 0;
@@ -4284,29 +4449,62 @@ button {
 .spec-pause.is-hidden {
   display: none !important;
 }
-@property --pause-hue {
-  syntax: "<angle>";
-  inherits: true;
-  initial-value: 0deg;
-}
-/* Guscio fermo: posiziona lettera + ombra a terra (non segue l’ola) */
 .spec-pause-ch {
   position: absolute;
   left: 50%;
   bottom: 4%;
-  width: auto;
-  min-width: 0;
-  display: block;
-  overflow: visible;
-  font-family: "Barlow Condensed", "Share Tech Mono", sans-serif;
-  font-weight: 650;
-  font-size: clamp(1.9rem, 7.4cqw, 3.4rem);
-  line-height: 0.9;
-  letter-spacing: 0.01em;
-  --pause-hue: 0deg;
+  display: grid;
+  place-items: center;
+  width: 0.72em;
+  font-family: var(--casio);
+  font-weight: 700;
+  font-size: clamp(1.35rem, 5.2cqw, 2.35rem);
+  line-height: 1;
+  letter-spacing: 0;
   transform: translate(-50%, 50%);
-  animation: specPauseHueSync 11s ease-in-out infinite;
+  animation: none;
 }
+.spec-pause-ghost,
+.spec-pause-seg {
+  grid-area: 1 / 1;
+  font: inherit;
+  line-height: 1;
+}
+.spec-pause-ghost {
+  color: rgba(120, 72, 28, 0.38);
+  text-shadow: none;
+  z-index: 0;
+}
+.spec-pause-seg {
+  z-index: 1;
+  color: #ffb423;
+  text-shadow:
+    0 0 4px rgba(255, 186, 60, 0.9),
+    0 0 12px rgba(255, 120, 20, 0.45);
+}
+.spec-pause-ch.is-bars {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.16em;
+  width: 0.7em;
+}
+.spec-pause-ch.is-bars i {
+  display: block;
+  width: 0.2em;
+  height: 0.78em;
+  border-radius: 0.05em;
+  background: linear-gradient(180deg, #fff4c8 0%, #ffc24a 42%, #e87812 100%);
+  box-shadow:
+    0 0 6px rgba(255, 170, 40, 0.85),
+    0 0 14px rgba(255, 110, 20, 0.35);
+}
+.spec-pause-ch[data-i="0"] { left: 22%; }
+.spec-pause-ch[data-i="1"] { left: 34%; }
+.spec-pause-ch[data-i="2"] { left: 46%; }
+.spec-pause-ch[data-i="3"] { left: 58%; }
+.spec-pause-ch[data-i="4"] { left: 70%; }
+.spec-pause-ch[data-i="5"] { left: 82%; }
 /* Glifo: colori + ola (sale/scende) */
 .spec-pause-ch-glyph {
   position: relative;
@@ -4458,6 +4656,9 @@ button {
 }
 .spec-pause-ch[data-i="4"] .spec-pause-ch-ground {
   animation-delay: 720ms;
+}
+.spec-pause-ch[data-i] {
+  animation: none !important;
 }
 @keyframes specPauseOla {
   0%, 36%, 100% {
@@ -7132,11 +7333,13 @@ button {
   filter: brightness(0.38) saturate(0.45) contrast(0.92);
 }
 .radio:not(.is-on) .dial-alarm-ico,
-.radio:not(.is-on) .dial-wa-ico {
+.radio:not(.is-on) .dial-wa-ico,
+.radio:not(.is-on) .dial-cast-ico {
   pointer-events: auto !important;
 }
 .radio:not(.is-on) .dial-alarm-ico:not(.is-armed),
-.radio:not(.is-on) .dial-wa-ico:not(.is-lit) {
+.radio:not(.is-on) .dial-wa-ico:not(.is-lit),
+.radio:not(.is-on) .dial-cast-ico:not(.is-lit) {
   filter: none;
 }
 
@@ -8431,6 +8634,25 @@ audio {
 .radio.skin-vintage50 .v50-alarm-lamp.is-lit {
   opacity: 1;
 }
+/* Cast sul vetro Vintage 50: a sinistra della sveglia, stessa misura e stessa grafica */
+.v50-cast-lamp { display: none; }
+.radio.skin-vintage50 .v50-cast-lamp {
+  display: block;
+  position: absolute;
+  z-index: 5;
+  pointer-events: none;
+  left: 47.95%;
+  top: 48.425%;
+  width: 1.738%;
+  height: 2.559%;
+  opacity: 0;
+  background: url("/img/skins/v50-lit-cast.png?v=691") center / 100% 100% no-repeat;
+  filter: drop-shadow(0 0 2.2px rgba(255, 190, 90, 0.85));
+  transition: opacity 0.28s ease;
+}
+.radio.skin-vintage50 .v50-cast-lamp.is-lit {
+  opacity: 1;
+}
 .vintage-needle-rail { display: none; }
 .radio.skin-vintage50 .vintage-needle-rail {
   display: block;
@@ -9379,6 +9601,7 @@ audio {
 .scene-approach.scene-approach-3d.is-end-world {
   opacity: 1;
   z-index: 35;
+  pointer-events: none;
   transition: none;
 }
 /* Sfondo permanente = salotto 3D (non la JPG fissa) */
@@ -9390,11 +9613,14 @@ audio {
 }
 /* Ballo salotto: radio 3D sopra il video, sotto la facciata. */
 .scene-approach.scene-approach-3d.is-video-plate {
-  opacity: 1;
+  opacity: 0;
   z-index: 5;
   pointer-events: none;
   background: transparent !important;
   transition: none;
+}
+.scene-approach.scene-approach-3d.is-video-plate.is-run {
+  opacity: 1;
 }
 .scene-approach.scene-approach-3d.is-video-plate .scene-approach-3d-host,
 .scene-approach.scene-approach-3d.is-video-plate canvas {
@@ -9835,6 +10061,22 @@ audio {
     0 16px 24px rgba(0, 0, 0, 0.55),
     0 36px 54px rgba(0, 0, 0, 0.45);
 }
+.radio.texture-wood:not(.skin-vintage50):not(.skin-mini50).is-live-3d-face > .chassis {
+  background-color: #3a2416;
+  background-image: url("/img/skins/classic-wood.jpg");
+  background-size: cover;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 220, 170, 0.35),
+    inset 0 -10px 16px rgba(40, 16, 6, 0.45),
+    inset 4px 0 8px rgba(255, 200, 140, 0.08),
+    inset -6px 0 10px rgba(30, 12, 4, 0.45),
+    0 1px 0 #a56a3c,
+    0 0 0 1px #2a160c,
+    0 0 0 7px #6b3e22,
+    0 0 0 8px #24140c,
+    0 16px 24px rgba(40, 16, 6, 0.5),
+    0 36px 54px rgba(20, 8, 2, 0.4);
+}
 .radio.skin-vintage50.is-live-3d-face > .chassis {
   border-radius: 2.5% 2.5% 1.6% 1.6% / 4.8% 4.8% 3.0% 3.0%;
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.38);
@@ -10115,6 +10357,7 @@ audio {
 .radio.skin-mini50 .v50-band-lamp,
 .radio.skin-mini50 .v50-dial-lamp,
 .radio.skin-mini50 .v50-alarm-lamp,
+.radio.skin-mini50 .v50-cast-lamp,
 .radio.skin-mini50 .v50-signal-led,
 .radio.skin-mini50 .v50-signal-meter,
 .radio.skin-mini50 .v50-odo,
@@ -12105,6 +12348,62 @@ audio {
     height: 22px;
     margin-top: -8.5px;
   }
+}
+
+/* Classic 70/80 texture marrone: vince sulle cornici metal delle scene e del fullscreen. */
+.radio.texture-wood:not(.skin-vintage50):not(.skin-mini50) > .chassis,
+.radio.texture-wood:not(.skin-vintage50):not(.skin-mini50).has-real-bg > .chassis,
+.radio.texture-wood:not(.skin-vintage50):not(.skin-mini50).has-world-3d-bg > .chassis,
+.radio.texture-wood:not(.skin-vintage50):not(.skin-mini50).is-live-3d-face > .chassis,
+.radio.texture-wood:not(.skin-vintage50):not(.skin-mini50).is-fit-fullscreen > .chassis,
+.is-ios .radio.texture-wood:not(.skin-vintage50):not(.skin-mini50).is-fit-fullscreen > .chassis {
+  background-color: #3a2416 !important;
+  background-image: url("/img/skins/classic-wood.jpg") !important;
+  background-size: cover !important;
+  background-position: center !important;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 236, 210, 0.62),
+    inset 0 -8px 14px rgba(40, 16, 6, 0.28),
+    inset 4px 0 8px rgba(255, 200, 140, 0.08),
+    inset -6px 0 10px rgba(30, 12, 4, 0.45),
+    0 1px 0 #a56a3c,
+    0 0 0 1px #2a160c,
+    0 0 0 7px #6b3e22,
+    0 0 0 8px #24140c,
+    0 16px 24px rgba(40, 16, 6, 0.5),
+    0 36px 54px rgba(20, 8, 2, 0.4) !important;
+}
+
+/*
+  iPhone: maschere, filtri e ombre sfocate sulle barre e sulla scritta PAUSA
+  ricalcolano tutto lo schermo a ogni fotogramma e fanno scendere pausa e spettro a scatti.
+  Stesso disegno, senza i filtri che bloccano Safari.
+*/
+html.is-ios .bar .fill {
+  -webkit-mask-image: none;
+  mask-image: none;
+  box-shadow: none;
+  background:
+    repeating-linear-gradient(180deg, transparent 0 2px, rgba(0, 10, 12, 0.5) 2px 3px),
+    linear-gradient(180deg, #c8fff6 0%, #4ae8dc 30%, #18b0a8 65%, #085458 100%);
+}
+html.is-ios .bar .cap {
+  box-shadow: none;
+}
+html.is-ios .spec-pause-ch {
+  animation: none;
+}
+html.is-ios .spec-pause-ch-glyph {
+  filter: none;
+  will-change: auto;
+}
+html.is-ios .spec-pause-ch-ground {
+  filter: none;
+  text-shadow: none;
+  -webkit-mask-image: none;
+  mask-image: none;
+  will-change: auto;
+  opacity: 0.42;
 }
 
 

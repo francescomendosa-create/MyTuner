@@ -2,6 +2,41 @@ import * as THREE from './vendor/three/three.module.js';
 import { GLTFLoader } from './vendor/three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from './vendor/three/examples/jsm/libs/meshopt_decoder.module.js';
 
+/* Legno Classic: caricato una volta, così la radio non nasce metal e poi cambia. */
+const classicWoodImage = new Image();
+classicWoodImage.decoding = 'async';
+classicWoodImage.src = '/img/skins/classic-wood.jpg';
+let sharedWoodTex = null;
+function classicWoodReady() {
+  return Boolean(classicWoodImage.complete && classicWoodImage.naturalWidth > 0);
+}
+function getClassicWoodTexture() {
+  if (!sharedWoodTex) {
+    sharedWoodTex = new THREE.Texture(classicWoodImage);
+    sharedWoodTex.colorSpace = THREE.SRGBColorSpace;
+    sharedWoodTex.wrapS = THREE.RepeatWrapping;
+    sharedWoodTex.wrapT = THREE.RepeatWrapping;
+    sharedWoodTex.anisotropy = 4;
+    if (classicWoodReady()) sharedWoodTex.needsUpdate = true;
+    else classicWoodImage.addEventListener('load', () => { sharedWoodTex.needsUpdate = true; }, { once: true });
+  }
+  return sharedWoodTex;
+}
+function whenClassicWoodReady() {
+  if (classicWoodReady()) {
+    if (sharedWoodTex) sharedWoodTex.needsUpdate = true;
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    const done = () => {
+      if (sharedWoodTex) sharedWoodTex.needsUpdate = true;
+      resolve();
+    };
+    classicWoodImage.addEventListener('load', done, { once: true });
+    classicWoodImage.addEventListener('error', done, { once: true });
+  });
+}
+
 function easeInOutQuart(t) {
   return t < 0.5 ? 8 * t * t * t * t : 1 - Math.pow(-2 * t + 2, 4) / 2;
 }
@@ -280,6 +315,9 @@ function rememberMaterials(root) {
         mat: cloned,
         color: cloned.color.clone(),
         emissive: cloned.emissive ? cloned.emissive.clone() : null,
+        map: cloned.map || null,
+        metalness: cloned.metalness,
+        roughness: cloned.roughness,
         name: String(obj.name || '').replace(/_/g, ' ')
       });
     });
@@ -304,6 +342,7 @@ export function playApproach3D(opts = {}) {
     targetEl = null,
     durationMs = 4700,
     freezeAt = null,
+    finish = 'black',
     /* Posa salvata: offset rispetto al piazzamento default {x,y,z,rotY,scale} */
     pose = null,
     /* Editor gesture: frezza la scena e permette di spostare la radio */
@@ -323,6 +362,12 @@ export function playApproach3D(opts = {}) {
     startParked = false,
     /* Ballo salotto: solo la radio 3D, trasparente, sopra il video. Camera esterna. */
     videoPlate = false,
+    plateTilt = 0.11,
+    plateYaw = 0,
+    /* Natale: l’angolo resta fisso. Si muove solo la distanza della camera. */
+    plateFixed = false,
+    /* Natale: tiene l’angolo da lontano e si raddrizza solo verso la fine. */
+    plateHoldFar = false,
     getFarRect = null,
     getNearRect = null,
     initialT = 0
@@ -347,15 +392,18 @@ export function playApproach3D(opts = {}) {
   root.appendChild(canvasHost);
   document.body.appendChild(root);
 
+  /* iPhone e schermi stretti: un canvas pieno con antialias e ombre blocca volume, sintonia e spettro. */
+  const phoneGpu = /iPhone|iPad|iPod/i.test(navigator.userAgent)
+    || Math.min(window.innerWidth || 1024, window.innerHeight || 800) <= 520;
   let renderer;
   try {
     renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: !phoneGpu,
       alpha: Boolean(videoPlate),
-      powerPreference: 'high-performance',
+      powerPreference: phoneGpu ? 'default' : 'high-performance',
       failIfMajorPerformanceCaveat: false,
-      /* Screenshot freeze (falegname + soggiorno parked) nello stesso frame del render. */
-      preserveDrawingBuffer: Boolean(isWorkshop || useWorld)
+      /* Solo il falegname legge i pixel per lo snapshot. Il salotto si vede dal canvas. */
+      preserveDrawingBuffer: Boolean(isWorkshop)
     });
   } catch (e) {
     if (root.parentNode) root.parentNode.removeChild(root);
@@ -365,7 +413,7 @@ export function playApproach3D(opts = {}) {
   /* Falegname senza ombre: fino a 2.5x. Soggiorno 3D: 2.25x per sfruttare le texture stanza 4K. */
   renderer.setPixelRatio(Math.min(
     window.devicePixelRatio || 1,
-    isWorkshop ? 2.5 : (useWorld ? 2.25 : 2)
+    phoneGpu ? 1 : (isWorkshop ? 2.5 : (useWorld ? 2.25 : 2))
   ));
   renderer.setSize(window.innerWidth, window.innerHeight);
   /* Disattiva getProgramInfoLog sincrono su onFirstUse (evita stall ~500ms sullo spettro). */
@@ -374,7 +422,7 @@ export function playApproach3D(opts = {}) {
   /* Reinhard tiene i colori della texture, senza lo schiacciamento scuro di ACES. */
   renderer.toneMapping = THREE.ReinhardToneMapping;
   renderer.toneMappingExposure = useWorld ? 1.28 : (isWorkshop ? 1.12 : 1.5);
-  renderer.shadowMap.enabled = !isWorkshop && !videoPlate;
+  renderer.shadowMap.enabled = !isWorkshop && !videoPlate && !phoneGpu;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   /* Opaco: letterbox nero, così non si vede lo screenshot CSS sotto durante lo zoom. */
   if (videoPlate) renderer.setClearColor(0x000000, 0);
@@ -538,6 +586,35 @@ export function playApproach3D(opts = {}) {
   let mini50Rig = null;
   let slideParts = [];
   let matBag = [];
+  function applyClassicFinish(mode) {
+    if (!isClassic7080Model || !matBag.length) return;
+    const wood = mode === 'wood';
+    const skip = /needle|clock|light|glass|dial|knob|lamp|led|pointer|scale|ink|pipe|flywheel|grip|medallion|pilot|segment|digit|speaker|grille|cloth|screen|bezel glass/i;
+    matBag.forEach((rec) => {
+      const mat = rec.mat;
+      if (!mat) return;
+      const name = rec.name || '';
+      const c = rec.color;
+      const lum = c ? (c.r + c.g + c.b) / 3 : 1;
+      const bright = lum > 0.38 || (c && c.r > 0.45 && c.g > 0.28);
+      const keep = skip.test(name) || bright || (rec.emissive && (rec.emissive.r + rec.emissive.g + rec.emissive.b) > 0.2);
+      if (!wood || keep) {
+        if (c) mat.color.copy(c);
+        if (rec.emissive && mat.emissive) mat.emissive.copy(rec.emissive);
+        mat.map = rec.map || null;
+        if (mat.metalness !== undefined && rec.metalness !== undefined) mat.metalness = rec.metalness;
+        if (mat.roughness !== undefined && rec.roughness !== undefined) mat.roughness = rec.roughness;
+      } else {
+        mat.color.set('#c9a07a');
+        if (mat.emissive) mat.emissive.set('#000000');
+        mat.map = getClassicWoodTexture();
+        if (mat.metalness !== undefined) mat.metalness = 0.22;
+        if (mat.roughness !== undefined) mat.roughness = 0.28;
+      }
+      mat.needsUpdate = true;
+    });
+    try { renderer.render(scene, camera); } catch (e) { /* ignore */ }
+  }
   let faceKey = '';
   /* Classic 70/80 live gameplay: orologio 3D a 28 segmenti + schermi Spettro/TV, Dial FM/AM, Orologio Digital/Corona */
   let clockDigits3d = []; /* 4 cifre × { a, b, c, d, e, f, g } */
@@ -1925,6 +2002,7 @@ export function playApproach3D(opts = {}) {
       return pivot ? { pivot, x0: pivot.position.x, y0: pivot.position.y, z0: pivot.position.z, travel } : null;
     }).filter(Boolean);
     matBag = rememberMaterials(modelRoot);
+    applyClassicFinish(finish);
 
     /* Classic 70/80: mappa i 28 segmenti 3D reali dell'orologio + spie Pilot + lancetta Tuning + schermi live */
     clockDigits3d = [];
@@ -2988,18 +3066,20 @@ export function playApproach3D(opts = {}) {
     }
     /* Classic e Vintage: inclinazione leggera, uniforme dall’inizio alla fine del viaggio. Mini 50 no. */
     if (videoPlate && !isMini50Model) {
-      const tilt = 0.11 * (1 - THREE.MathUtils.clamp(t, 0, 1));
-      if (tilt > 0.001) {
+      const lin = plateFixed ? 1 : (1 - THREE.MathUtils.clamp(t, 0, 1));
+      const remain = plateHoldFar ? lin * lin : lin;
+      const tilt = plateTilt * remain;
+      const yaw = plateYaw * remain;
+      if (tilt > 0.001 || Math.abs(yaw) > 0.001) {
         const offset = camPos.clone().sub(lookPos);
         const dist = Math.max(0.05, offset.length());
         offset.multiplyScalar(1 / dist);
         const horiz = Math.hypot(offset.x, offset.z);
-        const yawX = horiz > 1e-6 ? offset.x / horiz : 0;
-        const yawZ = horiz > 1e-6 ? offset.z / horiz : 1;
+        const heading = (horiz > 1e-6 ? Math.atan2(offset.x, offset.z) : 0) + yaw;
         const elev = Math.asin(THREE.MathUtils.clamp(offset.y, -1, 1)) + tilt;
         const ce = Math.cos(elev);
         camPos.copy(lookPos).addScaledVector(
-          new THREE.Vector3(yawX * ce, Math.sin(elev), yawZ * ce),
+          new THREE.Vector3(Math.sin(heading) * ce, Math.sin(elev), Math.cos(heading) * ce),
           dist
         );
       }
@@ -3682,12 +3762,23 @@ export function playApproach3D(opts = {}) {
           scene.add(contactShadow);
         } catch (e) { /* ignore */ }
         videoPlateReady = true;
+        if (finish === 'wood' && isClassic7080Model && !classicWoodReady()) {
+          if (modelRootRef) modelRootRef.visible = false;
+          await whenClassicWoodReady();
+          if (disposed) return;
+          applyClassicFinish('wood');
+          if (modelRootRef) modelRootRef.visible = true;
+        }
         root.classList.add('is-run', 'is-video-plate');
+        let lastSpinT = -1;
         const spin = () => {
           if (disposed) return;
+          holdRaf = window.requestAnimationFrame(spin);
+          /* Camera ferma: non ridisegnare il 3D a ogni fotogramma (su iPhone blocca i tasti). */
+          if (videoPlateT === lastSpinT) return;
+          lastSpinT = videoPlateT;
           lastT = videoPlateT;
           applyCameraAt(videoPlateT);
-          holdRaf = window.requestAnimationFrame(spin);
         };
         holdRaf = window.requestAnimationFrame(spin);
         try { onReady?.(); } catch (e) { /* ignore */ }
@@ -3741,6 +3832,14 @@ export function playApproach3D(opts = {}) {
         applyCameraAt(initialT);
       }
 
+      if (finish === 'wood' && isClassic7080Model && !classicWoodReady()) {
+        if (modelRootRef) modelRootRef.visible = false;
+        await whenClassicWoodReady();
+        if (disposed) return;
+        applyClassicFinish('wood');
+        if (modelRootRef) modelRootRef.visible = true;
+        applyCameraAt(initialT);
+      }
       root.classList.add('is-run');
       try { onReady?.(); } catch (e) { /* ignore */ }
 
@@ -4188,6 +4287,9 @@ export function playApproach3D(opts = {}) {
       } catch (e) {
         return false;
       }
+    },
+    setFinish(mode) {
+      applyClassicFinish(mode);
     },
     redraw() {
       if (disposed || !parkedAsBg) return;

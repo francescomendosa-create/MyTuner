@@ -1,12 +1,12 @@
 /* MyTuner — PWA + guardian standby (presenza Connect di backup, non sostituisce la pagina) */
-const CACHE = 'mytuner-fs-v663';
+const CACHE = 'mytuner-fs-v702';
 const ASSETS = [
   '/',
   '/index.html',
   '/css/radio.css',
-  '/css/radio.css?v=663',
+  '/css/radio.css?v=702',
   '/js/main.js',
-  '/js/main.js?v=663',
+  '/js/main.js?v=702',
   '/audio/casio-beep.mp3',
   '/audio/alarm-casio.mp3',
   '/audio/alarm-leggera-musicale.mp3',
@@ -49,7 +49,7 @@ const ASSETS = [
   '/img/skins/classic-7080-thumb.jpg',
   '/img/skins/mini50-thumb.jpg',
   '/js/native-bridge.js',
-  '/js/native-bridge.js?v=663',
+  '/js/native-bridge.js?v=702',
   '/js/vendor/hls.min.js',
   '/fonts/DSEG7Classic-Bold.woff2',
   '/fonts/DSEG7Classic-Bold.woff',
@@ -72,10 +72,9 @@ const ASSETS = [
   '/img/bg/soggiorno-chiaro.jpg',
   '/img/bg/ballo-salotto-thumb.jpg',
   '/img/bg/ballo-salotto-poster.jpg',
-  '/img/bg/banco-falegname-lontano.jpg',
-  '/img/bg/banco-falegname-vuoto.jpg',
-  '/img/bg/banco-falegname-hq.jpg',
-  '/img/bg/banco-falegname-parete.jpg'
+  '/img/bg/natale-ambiente-thumb.jpg',
+  '/img/bg/natale-ambiente-poster.jpg',
+  '/img/bg/banco-falegname-vuoto.jpg'
   /* radio.glb (~15MB): NON in precache — satura la rete allo start e ritarda lo sfondo */
 ];
 
@@ -130,12 +129,7 @@ self.addEventListener('fetch', (event) => {
       || /\.(png|jpe?g|webp|gif|svg|woff2?)$/i.test(path);
     if (isMedia) {
       const cached = await cache.match(req) || await cache.match(req, { ignoreSearch: true });
-      if (cached) {
-        fetch(req).then((res) => {
-          if (res && res.ok) cache.put(req, res.clone());
-        }).catch(() => {});
-        return cached;
-      }
+      if (cached) return cached;
     }
     try {
       const res = await fetch(req);

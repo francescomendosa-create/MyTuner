@@ -1,11 +1,15 @@
-const APP_VERSION = 'v663';
+const APP_VERSION = 'v702';
 /* PROVA Classic 70/80: facciata gameplay live proiettata 3D sul cabinet (false = torna esatto a v446) */
 const CLASSIC_LIVE_FACE_3D = true;
 
 /* Skin radio: dichiarato subito (paintDial gira prima del blocco skin in fondo) */
 const RADIO_SKIN_KEY = 'mytuner-radio-skin-v1';
+const CLASSIC_TEXTURE_KEY = 'mytuner-classic-texture';
 const RADIO_SKIN_IDS = new Set(['', 'vintage50', 'mini50']);
 let radioSkinId = '';
+let classicTexture = 'black';
+let classicFinishExtra = () => {};
+try { classicTexture = localStorage.getItem(CLASSIC_TEXTURE_KEY) === 'wood' ? 'wood' : 'black'; } catch (e) { /* ignore */ }
 
 /* Hub remoto: in APK/offline gli asset sono locali (Capacitor), API/stream restano sul worker */
 const HUB_ORIGIN = (() => {
@@ -125,7 +129,8 @@ const AUDIO_BY_NAME = [
   { re: /^radio\s*amore\s*dance$/i, url: 'https://stream10.xdevel.com/audio5s977886-2319/stream/icecast.audio' },
   { re: /^radio\s*amore\s*i\s*migliori\s*anni$/i, url: 'https://stream10.xdevel.com/audio7s977886-2321/stream/icecast.audio' },
   { re: /^radio\s*amore$/i, url: 'https://stream10.xdevel.com/audio8s977886-2322/stream/icecast.audio' },
-  { re: /^radio\s*jukebox$/i, url: 'http://onair15.xdevel.com:9096/;stream.mp3' }
+  { re: /^radio\s*jukebox$/i, url: 'http://onair15.xdevel.com:9096/;stream.mp3' },
+  { re: /^m\s*2\s*o(\s+radio)?$|^m2o$/i, url: 'https://4c4b867c89244861ac216426883d1ad0.msvdn.net/radiom2o/radiom2o/master_ma.m3u8' }
 ];
 
 function audioForStation(name) {
@@ -340,6 +345,13 @@ const RADIO_JUKEBOX = {
   bitrate: 128,
   codec: 'MP3'
 };
+const RADIO_M2O = {
+  name: 'm2o',
+  url: 'https://4c4b867c89244861ac216426883d1ad0.msvdn.net/radiom2o/radiom2o/master_ma.m3u8',
+  homepage: 'https://www.m2o.it/',
+  bitrate: 122,
+  codec: 'AAC'
+};
 function readSavedZone() {
   try {
     const id = localStorage.getItem(ZONE_KEY);
@@ -411,6 +423,7 @@ function ensureLocalStations(list) {
   next = ensureNamedStation(next, RADIO_AMORE_ANNI, /^radio\s*amore\s*i\s*migliori\s*anni$/i);
   next = ensureNamedStation(next, RADIO_AMORE, /^radio\s*amore$/i);
   next = ensureNamedStation(next, RADIO_JUKEBOX, /^radio\s*jukebox$/i);
+  next = ensureNamedStation(next, RADIO_M2O, /^m\s*2\s*o(\s+radio)?$|^m2o$/i);
   return next;
 }
 
@@ -800,7 +813,8 @@ const FALLBACK = {
     { ...RADIO_AMORE_DANCE },
     { ...RADIO_AMORE_ANNI },
     { ...RADIO_AMORE },
-    { ...RADIO_JUKEBOX }
+    { ...RADIO_JUKEBOX },
+    { ...RADIO_M2O }
   ].map(withVideo))),
   am: [
     { name: 'Rai Radio 1', url: 'http://icestreaming.rai.it/1.mp3', freq: 810 },
@@ -1176,7 +1190,7 @@ function castVisibleItems() {
       ...rest
     ];
   }
-  const items = [...primary];
+  const items = [];
   if (rest.length) {
     items.push({
       id: '__cast_more__',
@@ -1186,6 +1200,7 @@ function castVisibleItems() {
       more: true
     });
   }
+  items.push(...primary);
   return items;
 }
 
@@ -2363,6 +2378,12 @@ const stations = {
 let hlsPlayer = null;
 const presets = readJSON('radio-presets-v1', { fm: [], am: [] });
 const presetIndex = { fm: -1, am: -1 };
+/* Giro corto: ultimo salvato, primo salvato, canale che stava suonando. */
+const presetArm = { fm: null, am: null };
+for (const presetBand of ['fm', 'am']) {
+  const raw = Array.isArray(presets[presetBand]) ? presets[presetBand] : [];
+  presets[presetBand] = raw.filter((item) => item && item.url).slice(-2);
+}
 let afcToken = 0;
 let seekToken = 0;
 let dwellTimer = 0;
@@ -4020,7 +4041,23 @@ function paintDial() {
   tuneKnob.setAttribute('aria-valuemax', String(spec.max));
   paintTuneIndicated();
   paintStation();
+  paintFmPresetMarks();
   scheduleRemoteState();
+}
+
+function paintFmPresetMarks() {
+  const host = document.getElementById('fmPresetMarks');
+  if (!host) return;
+  host.replaceChildren();
+  const list = presets.fm || [];
+  for (const item of list) {
+    const freq = Number(item?.freq);
+    if (!Number.isFinite(freq)) continue;
+    const dot = document.createElement('i');
+    dot.className = 'fm-preset-dot';
+    dot.style.left = `${scaleMarkPct(freq, FM.min, FM.max)}%`;
+    host.appendChild(dot);
+  }
 }
 
 function paintTuneIndicated() {
@@ -4618,6 +4655,19 @@ function setCastVolume(unit) {
   } catch (e) { /* ignore */ }
 }
 
+function paintDialCastIco() {
+  const lit = Boolean(castUi.casting);
+  const ico = document.getElementById('dialCastIco');
+  if (ico) {
+    ico.classList.toggle('is-lit', lit);
+    ico.setAttribute('aria-pressed', String(lit));
+    ico.title = lit ? 'Cast collegato' : 'Cast';
+    ico.setAttribute('aria-label', lit ? 'Cast collegato alle casse' : 'Cast');
+  }
+  const v50 = document.getElementById('v50CastLamp');
+  if (v50) v50.classList.toggle('is-lit', lit);
+}
+
 function paintCast() {
   if (!btnCast) return;
   /* Su iOS il Web Sender Cast non esiste: il tasto resta utilizzabile per il messaggio */
@@ -4631,6 +4681,7 @@ function paintCast() {
     lblCast.textContent = active ? 'CAST ON' : 'CAST';
     lblCast.classList.toggle('is-active', active);
   }
+  paintDialCastIco();
 }
 
 function initCast() {
@@ -4853,6 +4904,37 @@ function paintCastFocus() {
   });
 }
 
+function castRoutesHtml(visible, focus = 0) {
+  return visible.map((r, i) => {
+    const name = String(r?.name || 'Cast').replace(/[<>&"]/g, '');
+    let sub = 'Chromecast';
+    if (r?.folder) sub = String(r.description || (r.back ? 'Indietro' : 'Altre casse'));
+    else if (r?.connecting) sub = 'Connessione…';
+    else if (r?.selected) sub = 'Selezionato';
+    else if (r?.group) sub = 'Gruppo';
+    else if (r?.description) sub = String(r.description);
+    const subSafe = String(sub).replace(/[<>&"]/g, '');
+    const sel = i === focus ? ' is-selected' : '';
+    const folder = r?.folder ? ' is-folder' : '';
+    const primary = !r?.folder && castRoutePrimaryRank(r) >= 0 ? ' is-primary' : '';
+    const isTv = !r?.folder && castRouteIsTv(r);
+    const tv = isTv ? ' is-tv' : '';
+    const ico = r?.folder ? CAST_LIST_SVG : (isTv ? CAST_TV_SVG : CAST_SPEAKER_SVG);
+    const label = isTv && /^android\b/i.test(name) ? 'Android TV' : name;
+    const labelSafe = String(label).replace(/[<>&"]/g, '');
+    const subShow = isTv && !r?.connecting && !r?.selected
+      ? 'TV'
+      : subSafe;
+    return `<button type="button" class="monitor-cast-item${sel}${folder}${primary}${tv}" data-cast-id="${String(r.id || '').replace(/"/g, '')}" data-cast-folder="${r?.more ? 'more' : (r?.back ? 'back' : '')}" role="option" aria-selected="${i === focus ? 'true' : 'false'}">
+      <span class="monitor-cast-ico">${ico}</span>
+      <span class="monitor-cast-meta">
+        <span class="monitor-cast-name">${labelSafe}</span>
+        <span class="monitor-cast-sub">${subShow}</span>
+      </span>
+    </button>`;
+  }).join('');
+}
+
 function paintCastRoutes(routes) {
   if (Array.isArray(routes)) castUi.allRoutes = routes;
   if (!castUi.allRoutes.length) castUi.listMode = 'main';
@@ -4871,34 +4953,7 @@ function paintCastRoutes(routes) {
   }
   empty?.classList.add('is-hidden');
   if (castUi.focus >= visible.length) castUi.focus = 0;
-  list.innerHTML = visible.map((r, i) => {
-    const name = String(r?.name || 'Cast').replace(/[<>&"]/g, '');
-    let sub = 'Chromecast';
-    if (r?.folder) sub = String(r.description || (r.back ? 'Indietro' : 'Altre casse'));
-    else if (r?.connecting) sub = 'Connessione…';
-    else if (r?.selected) sub = 'Selezionato';
-    else if (r?.group) sub = 'Gruppo';
-    else if (r?.description) sub = String(r.description);
-    const subSafe = String(sub).replace(/[<>&"]/g, '');
-    const sel = i === castUi.focus ? ' is-selected' : '';
-    const folder = r?.folder ? ' is-folder' : '';
-    const primary = !r?.folder && castRoutePrimaryRank(r) >= 0 ? ' is-primary' : '';
-    const isTv = !r?.folder && castRouteIsTv(r);
-    const tv = isTv ? ' is-tv' : '';
-    const ico = r?.folder ? CAST_LIST_SVG : (isTv ? CAST_TV_SVG : CAST_SPEAKER_SVG);
-    const label = isTv && /^android\b/i.test(name) ? 'Android TV' : name;
-    const labelSafe = String(label).replace(/[<>&"]/g, '');
-    const subShow = isTv && !r?.connecting && !r?.selected
-      ? 'TV'
-      : subSafe;
-    return `<button type="button" class="monitor-cast-item${sel}${folder}${primary}${tv}" data-cast-id="${String(r.id || '').replace(/"/g, '')}" data-cast-folder="${r?.more ? 'more' : (r?.back ? 'back' : '')}" role="option" aria-selected="${i === castUi.focus ? 'true' : 'false'}">
-      <span class="monitor-cast-ico">${ico}</span>
-      <span class="monitor-cast-meta">
-        <span class="monitor-cast-name">${labelSafe}</span>
-        <span class="monitor-cast-sub">${subShow}</span>
-      </span>
-    </button>`;
-  }).join('');
+  list.innerHTML = castRoutesHtml(visible, castUi.focus);
   paintCastFocus();
   scheduleRemoteState();
 }
@@ -4911,6 +4966,28 @@ async function refreshCastRoutes() {
   } catch (e) {
     paintCastRoutes([]);
   }
+}
+
+/* Rilegge le casse che Android ha già trovato, senza tornare alla prima pagina. */
+async function reloadCastList() {
+  if (!castUi.native) return;
+  const page = castUi.listMode;
+  try { await window.MyTunerNative.castStopScan(); } catch (e) { /* ignore */ }
+  try {
+    const res = await window.MyTunerNative.castStartScan();
+    if (Array.isArray(res?.routes) && res.routes.length) paintCastRoutes(res.routes);
+  } catch (e) { /* la lista in vista resta */ }
+  castUi.listMode = page;
+  paintCastRoutes();
+  window.setTimeout(() => {
+    if (!isCastPickerOpen()) return;
+    const stay = castUi.listMode;
+    window.MyTunerNative.castListRoutes().then((res) => {
+      if (Array.isArray(res?.routes) && res.routes.length) paintCastRoutes(res.routes);
+      castUi.listMode = stay;
+      paintCastRoutes();
+    }).catch(() => {});
+  }, 800);
 }
 
 function warmCastDiscovery() {
@@ -5004,6 +5081,256 @@ function castPickerOpenFolder(kind) {
   }
   return false;
 }
+
+function castHasMorePage() {
+  return splitCastRoutes(castUi.allRoutes).rest.length > 0;
+}
+
+function castNeighbor(dir) {
+  if (dir === 'forward') {
+    if (castUi.listMode === 'main' && castHasMorePage()) return 'more';
+    return null;
+  }
+  if (dir === 'back') {
+    if (castUi.listMode === 'more') return 'main';
+    if (castUi.listMode === 'main') return '__close__';
+    return null;
+  }
+  return null;
+}
+
+let castSwipeLock = false;
+
+/* Swipe Cast: come le impostazioni, avanti verso Gruppi casse e indietro verso CAST / chiusura. */
+(function bindCastSwipeNav() {
+  const panel = document.getElementById('monitorCast');
+  const stage = document.getElementById('monitorCastStage');
+  const list = document.getElementById('monitorCastList');
+  const peek = document.getElementById('monitorCastListPeek');
+  if (!panel || !stage || !list || !peek) return;
+  const SNAP = 0.28;
+  let startX = 0;
+  let startY = 0;
+  let lastX = 0;
+  let lastT = 0;
+  let tracking = false;
+  let axis = null;
+  let dragging = false;
+  let dir = null;
+  let peekMode = null;
+  let width = 1;
+  let snapTimer = 0;
+
+  function clearInline(el) {
+    if (!el) return;
+    el.style.transition = '';
+    el.style.transform = '';
+  }
+
+  function stopDragVisual() {
+    panel.classList.remove('is-finger-drag', 'is-finger-snap');
+    clearInline(list);
+    clearInline(peek);
+    clearInline(panel);
+    peek.innerHTML = '';
+    peekMode = null;
+    dir = null;
+    dragging = false;
+  }
+
+  function fillPeek(mode) {
+    const prev = castUi.listMode;
+    castUi.listMode = mode;
+    const items = castVisibleItems();
+    castUi.listMode = prev;
+    peek.innerHTML = castRoutesHtml(items, 0);
+  }
+
+  function beginPeek(nextDir) {
+    const next = castNeighbor(nextDir);
+    if (!next) return false;
+    dir = nextDir;
+    width = Math.max(1, stage.getBoundingClientRect().width || panel.getBoundingClientRect().width || 1);
+    panel.classList.add('is-finger-drag');
+    if (next === '__close__') {
+      peekMode = '__close__';
+      panel.style.transition = 'none';
+      panel.style.transform = 'translate3d(0,0,0)';
+      return true;
+    }
+    peekMode = next;
+    fillPeek(next);
+    clearInline(list);
+    clearInline(peek);
+    peek.style.transform = nextDir === 'forward'
+      ? `translate3d(${width}px,0,0)`
+      : `translate3d(${-width}px,0,0)`;
+    list.style.transform = 'translate3d(0,0,0)';
+    return true;
+  }
+
+  function applyDrag(dx) {
+    if (!dir) return;
+    if (peekMode === '__close__') {
+      const clamped = Math.max(0, Math.min(width, dx));
+      panel.style.transform = `translate3d(${clamped}px,0,0)`;
+      return;
+    }
+    const clamped = dir === 'forward'
+      ? Math.max(-width, Math.min(0, dx))
+      : Math.max(0, Math.min(width, dx));
+    list.style.transform = `translate3d(${clamped}px,0,0)`;
+    peek.style.transform = dir === 'forward'
+      ? `translate3d(${width + clamped}px,0,0)`
+      : `translate3d(${-width + clamped}px,0,0)`;
+  }
+
+  function finishDrag(commit, dx, velocity) {
+    if (!dragging || !dir) {
+      stopDragVisual();
+      castSwipeLock = false;
+      return;
+    }
+    if (peekMode === '__close__') {
+      const progress = Math.abs(dx) / width;
+      const fast = Math.abs(velocity) > 0.55;
+      const shouldCommit = commit && (progress >= SNAP || (fast && progress > 0.08));
+      panel.classList.remove('is-finger-drag');
+      panel.classList.add('is-finger-snap');
+      panel.style.transition = 'transform 0.28s cubic-bezier(0.32, 0.72, 0, 1)';
+      panel.style.transform = shouldCommit
+        ? 'translate3d(100%,0,0)'
+        : 'translate3d(0,0,0)';
+      window.clearTimeout(snapTimer);
+      snapTimer = window.setTimeout(() => {
+        panel.classList.remove('is-finger-snap');
+        panel.style.transition = '';
+        panel.style.transform = '';
+        stopDragVisual();
+        castSwipeLock = false;
+        if (shouldCommit) openCastPicker(false);
+      }, 290);
+      return;
+    }
+    const progress = Math.abs(dx) / width;
+    const fast = Math.abs(velocity) > 0.85;
+    const shouldCommit = commit && (progress >= 0.38 || (fast && progress >= 0.22));
+    const goMode = peekMode;
+    panel.classList.remove('is-finger-drag');
+    panel.classList.add('is-finger-snap');
+    list.style.transition = 'transform 0.28s cubic-bezier(0.32, 0.72, 0, 1)';
+    peek.style.transition = 'transform 0.28s cubic-bezier(0.32, 0.72, 0, 1)';
+    if (shouldCommit) {
+      list.style.transform = dir === 'forward'
+        ? 'translate3d(-100%,0,0)'
+        : 'translate3d(100%,0,0)';
+      peek.style.transform = 'translate3d(0,0,0)';
+    } else {
+      list.style.transform = 'translate3d(0,0,0)';
+      peek.style.transform = dir === 'forward'
+        ? 'translate3d(100%,0,0)'
+        : 'translate3d(-100%,0,0)';
+    }
+    window.clearTimeout(snapTimer);
+    snapTimer = window.setTimeout(() => {
+      const commitNow = shouldCommit;
+      const mode = goMode;
+      stopDragVisual();
+      castSwipeLock = false;
+      if (commitNow && (mode === 'more' || mode === 'main')) {
+        castPickerOpenFolder(mode === 'more' ? 'more' : 'back');
+      }
+    }, 290);
+  }
+
+  function onStart(clientX, clientY) {
+    if (!isCastPickerOpen() || castSwipeLock) return;
+    tracking = true;
+    axis = null;
+    dragging = false;
+    startX = clientX;
+    startY = clientY;
+    lastX = clientX;
+    lastT = performance.now();
+  }
+
+  function onMove(clientX, clientY) {
+    if (!tracking) return;
+    const dx = clientX - startX;
+    const dy = clientY - startY;
+    if (!axis) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      if (Math.abs(dx) >= 10 && Math.abs(dx) >= Math.abs(dy) * 0.75) axis = 'x';
+      else if (Math.abs(dy) > Math.abs(dx) * 1.15) axis = 'y';
+      else axis = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y';
+      if (axis === 'y') {
+        tracking = false;
+        return;
+      }
+    }
+    if (axis !== 'x') return;
+    lastX = clientX;
+    lastT = performance.now();
+    if (!dragging) {
+      const want = dx < 0 ? 'forward' : 'back';
+      if (!beginPeek(want)) {
+        tracking = false;
+        return;
+      }
+      dragging = true;
+      castSwipeLock = true;
+    }
+    applyDrag(dx);
+  }
+
+  function onEnd(clientX) {
+    if (!tracking) return;
+    tracking = false;
+    if (!dragging) {
+      stopDragVisual();
+      castSwipeLock = false;
+      return;
+    }
+    const dx = clientX - startX;
+    const dt = Math.max(1, performance.now() - lastT);
+    const velocity = (clientX - lastX) / dt;
+    finishDrag(true, dx, velocity);
+  }
+
+  function onCancel() {
+    if (!tracking && !dragging) return;
+    tracking = false;
+    if (dragging) finishDrag(false, 0, 0);
+    else {
+      stopDragVisual();
+      castSwipeLock = false;
+    }
+  }
+
+  panel.addEventListener('touchstart', (event) => {
+    if (event.target.closest?.('.monitor-cast-refresh, .monitor-settings-close')) return;
+    const t = event.touches?.[0];
+    if (!t) return;
+    onStart(t.clientX, t.clientY);
+  }, { passive: true });
+
+  panel.addEventListener('touchmove', (event) => {
+    if (!tracking) return;
+    const t = event.touches?.[0];
+    if (!t) return;
+    if (axis === 'x' || (!axis && Math.abs(t.clientX - startX) > Math.abs(t.clientY - startY))) {
+      try { event.preventDefault(); } catch (e) { /* ignore */ }
+    }
+    onMove(t.clientX, t.clientY);
+  }, { passive: false });
+
+  panel.addEventListener('touchend', (event) => {
+    const t = event.changedTouches?.[0];
+    onEnd(t?.clientX ?? startX);
+  }, { passive: true });
+
+  panel.addEventListener('touchcancel', () => onCancel(), { passive: true });
+})();
 
 async function castPickerEnter() {
   if (!isCastPickerOpen()) return;
@@ -6223,38 +6550,87 @@ function toggleStop() {
   updateMediaSession();
 }
 
-function savePreset() {
-  const found = state.locked || (nearest().station && lockOf(nearest().dist) > 0.5 ? nearest().station : null);
-  if (!found) {
-    flash('NO SIGNAL', true);
-    return;
-  }
-  const list = presets[state.band];
-  if (!list.some((item) => item.url === found.url)) {
-    if (list.length >= 8) list.shift();
-    list.push({ name: found.name, url: found.url, freq: found.freq });
-  }
+function persistPresets() {
   try { localStorage.setItem('radio-presets-v1', JSON.stringify(presets)); } catch (e) { /* memoria non disponibile */ }
-  const index = list.findIndex((item) => item.url === found.url);
-  flash(`P${index + 1}  ${found.name}`, true);
 }
 
-function cyclePreset() {
-  const list = presets[state.band];
-  if (!list.length) {
-    flash('EMPTY', true);
-    return;
-  }
-  presetIndex[state.band] = (presetIndex[state.band] + 1) % list.length;
-  const item = list[presetIndex[state.band]];
+function currentPresetSnapshot() {
+  const near = nearest();
+  const found = state.locked || (near.station && lockOf(near.dist) > 0.5 ? near.station : null);
+  if (found && found.url) return { name: found.name, url: found.url, freq: found.freq };
+  return { name: '', url: '', freq: currentFreq() };
+}
+
+function samePreset(a, b) {
+  if (!a || !b) return false;
+  if (a.url && b.url) return a.url === b.url;
+  const eps = state.band === 'fm' ? 0.08 : 3;
+  return Math.abs(Number(a.freq) - Number(b.freq)) < eps;
+}
+
+function recallPresetItem(item) {
+  if (!item) return;
   cancelAfc();
   if (state.band === 'fm') state.fm = clamp(item.freq, FM.min, FM.max);
   else state.am = clamp(item.freq, AM.min, AM.max);
-  state.locked = item;
+  state.locked = item.url ? item : null;
   paintDial();
-  if (state.power && !state.stopped) catchStation(item);
-  flash(`P${presetIndex[state.band] + 1}  ${item.name}`, true);
+  if (state.power && !state.stopped && item.url) catchStation(item);
+  else if (state.power && !state.stopped) settleTune();
+  else paintStation();
   persistFace();
+}
+
+function savePreset() {
+  const found = state.locked || (nearest().station && lockOf(nearest().dist) > 0.5 ? nearest().station : null);
+  if (!found || !found.url) {
+    flash('NO SIGNAL', true);
+    return false;
+  }
+  const list = presets[state.band];
+  const item = { name: found.name, url: found.url, freq: found.freq };
+  const idx = list.findIndex((entry) => entry.url === item.url);
+  if (idx >= 0) list.splice(idx, 1);
+  list.push(item);
+  while (list.length > 2) list.shift();
+  persistPresets();
+  presetArm[state.band] = null;
+  presetIndex[state.band] = list.length - 1;
+  paintFmPresetMarks();
+  flash(`P${list.length}  ${item.name}`, true);
+  return true;
+}
+
+function clearPresets() {
+  presets[state.band] = [];
+  presetIndex[state.band] = -1;
+  presetArm[state.band] = null;
+  persistPresets();
+  paintFmPresetMarks();
+  flash('VUOTO', true);
+}
+
+function cyclePreset() {
+  const band = state.band;
+  const list = presets[band];
+  if (!list.length) return;
+  const live = currentPresetSnapshot();
+  const arm = presetArm[band];
+  if (!arm || !samePreset(live, arm.expect)) {
+    presetArm[band] = { back: live, step: -1, expect: null };
+  }
+  const turn = presetArm[band];
+  const slots = list.length >= 2
+    ? [list[list.length - 1], list[0], turn.back]
+    : [list[0], turn.back];
+  turn.step = (turn.step + 1) % slots.length;
+  const item = slots[turn.step];
+  turn.expect = item;
+  presetIndex[band] = turn.step;
+  recallPresetItem(item);
+  if (list.length >= 2 && turn.step === 0) flash(`P2  ${item.name}`, true);
+  else if (turn.step === 0 || (list.length >= 2 && turn.step === 1)) flash(`P1  ${item.name}`, true);
+  else flash(item.name || 'LIVE', true);
 }
 
 function pointerAngle(event, el) {
@@ -6268,6 +6644,8 @@ function bindKnob(el, onDelta, onEnd) {
   let active = false;
   let ratchet = 0;
   let pid = null;
+  let centerX = 0;
+  let centerY = 0;
   const STEP = 0.105;
 
   const detachWin = () => {
@@ -6280,7 +6658,7 @@ function bindKnob(el, onDelta, onEnd) {
     if (!active || last == null) return;
     if (pid != null && event.pointerId !== pid) return;
     event.preventDefault();
-    const angle = pointerAngle(event, el);
+    const angle = Math.atan2(event.clientY - centerY, event.clientX - centerX);
     let delta = angle - last;
     if (delta > Math.PI) delta -= Math.PI * 2;
     if (delta < -Math.PI) delta += Math.PI * 2;
@@ -6322,7 +6700,10 @@ function bindKnob(el, onDelta, onEnd) {
     moved = false;
     ratchet = 0;
     pid = event.pointerId;
-    last = pointerAngle(event, el);
+    const rect = el.getBoundingClientRect();
+    centerX = rect.left + rect.width * 0.5;
+    centerY = rect.top + rect.height * 0.5;
+    last = Math.atan2(event.clientY - centerY, event.clientX - centerX);
     el.classList.add('is-grab');
     try { el.setPointerCapture(event.pointerId); } catch (e) { /* iOS a volte rifiuta */ }
     /* move su window: su iOS al primo tocco la capture spesso fallisce */
@@ -6336,10 +6717,10 @@ function bindKnob(el, onDelta, onEnd) {
   el.addEventListener('pointerdown', onDown);
 }
 
-function tuneFromX(el, clientX) {
-  const rect = el.getBoundingClientRect();
+function tuneFromX(el, clientX, rect) {
+  const box = rect || el.getBoundingClientRect();
   const span = bandSpec();
-  const p = clamp((clientX - rect.left) / rect.width, 0, 1);
+  const p = clamp((clientX - box.left) / box.width, 0, 1);
   setFreq(span.min + p * (span.max - span.min), { drag: true });
 }
 
@@ -6347,15 +6728,17 @@ function bindScale(el) {
   const band = el.dataset.band;
   let dragging = false;
   let lastX = 0;
+  let dragRect = null;
   el.addEventListener('pointerdown', (event) => {
     event.preventDefault();
     if (state.band !== band) setBand(band);
     cancelAfc();
     dragging = true;
     lastX = event.clientX;
+    dragRect = el.getBoundingClientRect();
     try { el.setPointerCapture(event.pointerId); } catch (e) { /* ignore */ }
     engine.start();
-    if (!state.auto) tuneFromX(el, event.clientX);
+    if (!state.auto) tuneFromX(el, event.clientX, dragRect);
   });
   el.addEventListener('pointermove', (event) => {
     if (!dragging) return;
@@ -6368,7 +6751,7 @@ function bindScale(el) {
       }
       return;
     }
-    tuneFromX(el, event.clientX);
+    tuneFromX(el, event.clientX, dragRect);
   });
   const end = () => {
     if (!dragging) return;
@@ -7520,7 +7903,7 @@ const PAUSE_WORD_TOP = 0.92;
 const PAUSE_WORD_MID = 0.50;
 const PAUSE_WORD_EXIT_Y = 1.22;
 const PAUSE_OLA_DELAY_MS = 3000;
-const pauseWordY = [PAUSE_WORD_TOP, PAUSE_WORD_TOP, PAUSE_WORD_TOP, PAUSE_WORD_TOP, PAUSE_WORD_TOP];
+const pauseWordY = [PAUSE_WORD_TOP, PAUSE_WORD_TOP, PAUSE_WORD_TOP, PAUSE_WORD_TOP, PAUSE_WORD_TOP, PAUSE_WORD_TOP];
 let pauseWordActive = false;
 let pauseWordExiting = false;
 let pauseFxOlaTimer = 0;
@@ -7555,24 +7938,22 @@ function beginSpecPauseExit() {
   pauseWordActive = false;
 }
 
-function nearestBarIndexForX(targetX) {
-  let best = 0;
-  let bestDist = Infinity;
-  for (let bi = 0; bi < fills.length; bi += 1) {
-    const bar = fills[bi]?.parentElement;
-    if (!bar) continue;
-    const r = bar.getBoundingClientRect();
-    const cx = (r.left + r.right) * 0.5;
-    const d = Math.abs(cx - targetX);
-    if (d < bestDist) {
-      bestDist = d;
-      best = bi;
-    }
-  }
-  return best;
+let pauseMotionAt = 0;
+
+function pauseMotionScale(now) {
+  const prev = pauseMotionAt || now;
+  pauseMotionAt = now;
+  const dt = Math.max(0, Math.min(100, now - prev));
+  return dt / 16.67;
 }
 
-function paintSpecPauseWord() {
+function nearestBarIndexForSlot(slot) {
+  const n = fills.length;
+  if (n <= 1) return 0;
+  return Math.max(0, Math.min(n - 1, Math.round(slot * (n - 1))));
+}
+
+function paintSpecPauseWord(now) {
   if (!specPause || !specPauseChars.length || !barsHost) return;
   const wantShow = Boolean(
     state.power
@@ -7580,16 +7961,16 @@ function paintSpecPauseWord() {
     && state.viewMode !== 'video'
     && !specPanel?.hidden
   );
-  const hostRect = barsHost.getBoundingClientRect();
-  const hostW = Math.max(1, hostRect.width);
+  if (!wantShow && !pauseWordActive && !pauseWordExiting) return;
   const n = specPauseChars.length;
-  const wordSpan = 0.56;
+  const wordSpan = 0.64;
   const wordStart = (1 - wordSpan) / 2;
+  const step = pauseMotionScale(now || performance.now());
 
   const placeLetters = () => {
     for (let li = 0; li < n; li += 1) {
-      const slot = wordStart + ((li + 0.5) / n) * wordSpan;
       const el = specPauseChars[li];
+      const slot = wordStart + ((li + 0.5) / n) * wordSpan;
       el.style.left = `${(slot * 100).toFixed(2)}%`;
       el.style.bottom = `${(pauseWordY[li] * 100).toFixed(1)}%`;
     }
@@ -7601,7 +7982,7 @@ function paintSpecPauseWord() {
     if (pauseWordExiting) {
       let allGone = true;
       for (let li = 0; li < n; li += 1) {
-        pauseWordY[li] += 0.055 + Math.max(0, pauseWordY[li] - PAUSE_WORD_MID) * 0.08;
+        pauseWordY[li] += (0.055 + Math.max(0, pauseWordY[li] - PAUSE_WORD_MID) * 0.08) * step;
         if (pauseWordY[li] < PAUSE_WORD_EXIT_Y) allGone = false;
       }
       placeLetters();
@@ -7624,7 +8005,9 @@ function paintSpecPauseWord() {
   if (!pauseWordActive) {
     pauseWordActive = true;
     for (let i = 0; i < pauseWordY.length; i += 1) pauseWordY[i] = PAUSE_WORD_TOP;
+    pauseMotionAt = now || performance.now();
     armSpecPauseFx();
+    placeLetters();
   }
   specPause.classList.remove('is-hidden');
   specPause.setAttribute('aria-hidden', 'false');
@@ -7635,16 +8018,18 @@ function paintSpecPauseWord() {
   */
   for (let li = 0; li < n; li += 1) {
     const slot = wordStart + ((li + 0.5) / n) * wordSpan;
-    const targetX = hostRect.left + hostW * slot;
-    const bi = nearestBarIndexForX(targetX);
+    const bi = nearestBarIndexForSlot(slot);
     const rowPeak = peaks[bi] || 0;
     const gate = Math.max(PAUSE_WORD_MID, rowPeak);
-    /* Caduta più rapida all’inserimento pausa */
-    const drop = 0.022 + Math.max(0, pauseWordY[li] - gate) * 0.07;
+    /* Caduta a tempo (60 fps): su iPhone non deve dipendere da quanti frame arrivano. */
+    const drop = (0.022 + Math.max(0, pauseWordY[li] - gate) * 0.07) * step;
     pauseWordY[li] = Math.max(gate, pauseWordY[li] - drop);
   }
   placeLetters();
 }
+
+const specFillY = new Array(SPEC.length).fill('');
+const specCapY = new Array(SPEC.length).fill('');
 
 function frame(now) {
   requestAnimationFrame(frame);
@@ -7699,18 +8084,27 @@ function frame(now) {
       const shaped = Math.pow(Math.max(0, relative), 1.25);
       level = Math.max(0.03, Math.min(0.94, shaped * 0.75 + raw * 0.55));
       peaks[i] = Math.max(level, peaks[i] * 0.96);
-      fills[i].style.transform = `scaleY(${level})`;
     } else if (state.power && state.stopped) {
       peaks[i] *= 0.62;
       if (peaks[i] < 0.012) peaks[i] = 0;
-      fills[i].style.transform = `scaleY(${peaks[i]})`;
+      level = peaks[i];
     } else {
       peaks[i] *= 0.96;
-      fills[i].style.transform = 'scaleY(0)';
+      level = 0;
     }
-    caps[i].style.bottom = `${(peaks[i] * 100).toFixed(1)}%`;
+    const fill = level > 0 ? `scaleY(${level.toFixed(3)})` : 'scaleY(0)';
+    if (specFillY[i] !== fill) {
+      specFillY[i] = fill;
+      fills[i].style.transform = fill;
+    }
+    const cap = `${(peaks[i] * 100).toFixed(1)}%`;
+    if (specCapY[i] !== cap) {
+      specCapY[i] = cap;
+      caps[i].style.bottom = cap;
+      if (caps[i].style.transform) caps[i].style.transform = '';
+    }
   }
-  paintSpecPauseWord();
+  paintSpecPauseWord(tNow);
   paintSMeter(paintMax);
   if (powered && engine.ready) maybeBassGlassFlick(tNow, paintMax);
 }
@@ -8919,7 +9313,17 @@ document.getElementById('btnMonitorCastClose')?.addEventListener('click', (event
   event.stopPropagation();
   openCastPicker(false);
 });
+document.getElementById('btnCastRefresh')?.addEventListener('click', (event) => {
+  event.stopPropagation();
+  playKeyClick();
+  reloadCastList();
+});
 document.getElementById('monitorCastList')?.addEventListener('click', (event) => {
+  if (castSwipeLock) {
+    event.preventDefault();
+    event.stopPropagation();
+    return;
+  }
   const btn = event.target.closest('.monitor-cast-item');
   if (!btn) return;
   event.stopPropagation();
@@ -9010,6 +9414,19 @@ document.getElementById('btnAnimationSettings')?.addEventListener('click', (even
   settingsTrail = false;
   openAnimationPane(true);
 });
+document.getElementById('btnTextureSettings')?.addEventListener('click', (event) => {
+  event.stopPropagation();
+  playKeyClick();
+  settingsTrail = false;
+  openTexturePane(true);
+});
+document.getElementById('monitorTexturePane')?.addEventListener('click', (event) => {
+  const btn = event.target.closest('[data-texture]');
+  if (!btn) return;
+  event.stopPropagation();
+  playKeyClick();
+  setClassicTexture(btn.dataset.texture);
+});
 document.getElementById('btnUiFxSettings')?.addEventListener('click', (event) => {
   event.stopPropagation();
   playKeyClick();
@@ -9098,6 +9515,11 @@ document.getElementById('dialAlarmIco')?.addEventListener('click', (event) => {
   settingsTrail = false;
   openMonitorSettings(true);
   openAlarmEditor(true, { dir: 'forward' });
+});
+document.getElementById('dialCastIco')?.addEventListener('click', (event) => {
+  event.stopPropagation();
+  playKeyClick();
+  openCastFromRemote();
 });
 paintDeviceNameLabel();
 /* Premi il CAST subito al tocco (anche mentre apre il picker casse) */
@@ -9455,27 +9877,101 @@ bindFaceSwitch(btnAuto, {
   }
 });
 
-let presetHeld = false;
-let presetTimer = 0;
+let presetPhase = 'idle';
+let presetSaveTimer = 0;
+let presetClearTimer = 0;
+let presetBeepTimer = 0;
+let presetBeepBuf = null;
+let presetBeepLoading = null;
+function flashPresetKey() {
+  btnPreset.classList.add('is-lit');
+  window.setTimeout(() => btnPreset.classList.remove('is-lit'), 280);
+}
+function ensurePresetBeepBuf() {
+  if (presetBeepBuf) return Promise.resolve(presetBeepBuf);
+  if (presetBeepLoading) return presetBeepLoading;
+  try { engine.start(); } catch (e) { /* ignore */ }
+  const ac = engine.ctx;
+  if (!ac) return Promise.resolve(null);
+  presetBeepLoading = fetch(`/audio/casio-beep.mp3?v=${APP_VERSION}`)
+    .then((res) => res.arrayBuffer())
+    .then((raw) => ac.decodeAudioData(raw.slice(0)))
+    .then((buf) => {
+      presetBeepBuf = buf;
+      return buf;
+    })
+    .catch(() => null);
+  return presetBeepLoading;
+}
+/* One-shot su destination, come il click dei tasti: suona col dito ancora giù. */
+function playPresetBeep() {
+  try {
+    engine.start();
+    const ac = engine.ctx;
+    if (!ac) {
+      playCasioBeep(0.12);
+      return;
+    }
+    if (ac.state === 'suspended') ac.resume().catch(() => {});
+    const fire = (buf) => {
+      if (!buf) {
+        playCasioBeep(0.12);
+        return;
+      }
+      const src = ac.createBufferSource();
+      src.buffer = buf;
+      const gain = ac.createGain();
+      gain.gain.value = Math.max(0.0001, 0.55 * uiFxLevel());
+      src.connect(gain);
+      gain.connect(ac.destination);
+      src.start();
+    };
+    if (presetBeepBuf) fire(presetBeepBuf);
+    else ensurePresetBeepBuf().then(fire);
+  } catch (e) {
+    playCasioBeep(0.12);
+  }
+}
 btnPreset.addEventListener('pointerdown', (event) => {
-  presetHeld = false;
+  if (event.pointerType === 'mouse' && event.button !== 0) return;
+  presetPhase = 'down';
   btnPreset.classList.add('is-down');
-  btnPreset.setPointerCapture(event.pointerId);
-  presetTimer = window.setTimeout(() => {
-    presetHeld = true;
-    savePreset();
-    btnPreset.classList.add('is-lit');
-    window.setTimeout(() => btnPreset.classList.remove('is-lit'), 280);
-  }, 520);
+  try { btnPreset.setPointerCapture(event.pointerId); } catch (e) { /* ignore */ }
+  try { engine.start(); } catch (e) { /* ignore */ }
+  ensurePresetBeepBuf();
+  window.clearTimeout(presetSaveTimer);
+  window.clearTimeout(presetClearTimer);
+  window.clearTimeout(presetBeepTimer);
+  presetSaveTimer = window.setTimeout(() => {
+    if (presetPhase !== 'down') return;
+    presetPhase = 'saved';
+    if (savePreset()) {
+      playPresetBeep();
+      flashPresetKey();
+    }
+  }, 500);
+  presetClearTimer = window.setTimeout(() => {
+    if (presetPhase !== 'saved' && presetPhase !== 'down') return;
+    presetPhase = 'cleared';
+    clearPresets();
+    playPresetBeep();
+    presetBeepTimer = window.setTimeout(() => playPresetBeep(), 180);
+    flashPresetKey();
+  }, 1500);
 });
 btnPreset.addEventListener('pointerup', () => {
-  window.clearTimeout(presetTimer);
+  window.clearTimeout(presetSaveTimer);
+  window.clearTimeout(presetClearTimer);
   btnPreset.classList.remove('is-down');
-  if (!presetHeld) cyclePreset();
+  if (presetPhase === 'down') cyclePreset();
+  presetPhase = 'idle';
 });
 btnPreset.addEventListener('pointercancel', () => {
-  window.clearTimeout(presetTimer);
+  window.clearTimeout(presetSaveTimer);
+  window.clearTimeout(presetClearTimer);
+  window.clearTimeout(presetBeepTimer);
   btnPreset.classList.remove('is-down');
+  presetPhase = 'idle';
 });
 
 window.addEventListener('keydown', (event) => {
@@ -10051,19 +10547,33 @@ function serializeSettingsMirror() {
   const chain = [];
   let el = bay.parentElement;
   while (el && el !== document.body) {
-    const cls = [...el.classList].filter((c) => !/^is-idle-|^is-skin-|^is-scene-|^is-live-3d/.test(c));
-    chain.unshift({ tag: el.tagName.toLowerCase(), id: el.id || '', cls: cls.join(' '), theme: el.dataset?.bgTheme || '' });
+    /* Niente classi di sfondo/nicchia: sul telefono le impostazioni non devono cambiare misura. */
+    const cls = [...el.classList].filter((c) => !/^(is-idle-|is-skin-|is-scene-|is-live-3d|is-fit-|is-classic-niche|is-classic-phone|is-phone-|is-boot-|is-settings-offscreen|is-falegname-|has-scene-|has-real-|has-video-|has-world-|has-photo-|skin-)/.test(c));
+    chain.unshift({ tag: el.tagName.toLowerCase(), id: el.id || '', cls: cls.join(' '), theme: '' });
     if (el === radio) break;
     el = el.parentElement;
   }
-  /* Scala del telecomando = pannello Classic (vetro intero), non la nicchia Mini/Vintage:
-     così le icone restano grandi come sulla 70/80 e non saltano cambiando radio. */
-  const glass = document.getElementById('glass')?.getBoundingClientRect?.();
-  const live = bay.getBoundingClientRect();
-  const niche = radioSkinId === 'mini50' || radioSkinId === 'vintage50';
-  const h = Math.round((niche && glass?.height > 80) ? glass.height : (live.height || glass?.height || 0));
-  const w = Math.round((niche && glass?.width > 80) ? glass.width * (0.95 / 2.15) : (live.width || glass?.width || 0));
-  return { html: clone.outerHTML, chain, size: { w, h } };
+  /* Misura fissata all’apertura del telecomando: uno sfondo non la ricalcola. */
+  return { html: clone.outerHTML, chain, size: settingsMirrorLockedSize() };
+}
+
+let settingsMirrorSize = null;
+
+function classicPlainBaySize() {
+  const vw = Math.max(320, window.innerWidth || 1024);
+  const vh = Math.max(240, window.innerHeight || 600);
+  const chassisW = Math.min(vw * 0.94, vh * 0.78 * 2.05, 1280);
+  const chassisH = Math.min(vh * 0.78, chassisW / 2.05, 680);
+  const share = 0.95 / 2.15;
+  return {
+    w: Math.max(120, Math.round(chassisW * share)),
+    h: Math.max(80, Math.round(chassisH))
+  };
+}
+
+function settingsMirrorLockedSize() {
+  if (!settingsMirrorSize) settingsMirrorSize = classicPlainBaySize();
+  return settingsMirrorSize;
 }
 
 function sendSettingsMirrorNow() {
@@ -10100,6 +10610,8 @@ function stopSettingsMirror() {
   settingsMirror.sendTimer = 0;
   settingsMirror.observer?.disconnect();
   settingsMirror.pointers.clear();
+  settingsMirrorSize = null;
+  radio?.classList.remove('is-settings-offscreen');
   if (settingsMirror.openedByMirror && isMonitorSettingsOpen()) {
     try { openMonitorSettings(false); } catch (e) { /* ignore */ }
   }
@@ -10337,8 +10849,10 @@ function settingsIconButtons() {
     ? '#monitorHome2Body'
     : settingsPage === 'radios'
       ? '#monitorRadiosBody'
-      : '#monitorSettingsBody';
-  return [...document.querySelectorAll(`${root} .monitor-set-ico-btn`)];
+      : settingsPage === 'texture'
+        ? '#monitorTexturePane'
+        : '#monitorSettingsBody';
+  return [...document.querySelectorAll(`${root} .monitor-set-ico-btn`)].filter((btn) => !btn.hidden);
 }
 
 const SETTINGS_PAGES = {
@@ -10347,6 +10861,7 @@ const SETTINGS_PAGES = {
   radios: 'monitorRadiosBody',
   editDisplay: 'monitorEditDisplayPane',
   animation: 'monitorAnimationPane',
+  texture: 'monitorTexturePane',
   sounds: 'monitorUiFxPane',
   user: 'monitorNameEditor',
   alarm: 'monitorAlarmEditor',
@@ -10433,6 +10948,11 @@ function showSettingsPage(next, opts = {}) {
 function isMonitorSettingsOpen() {
   const panel = document.getElementById('monitorSettings');
   return Boolean(panel && !panel.classList.contains('is-hidden'));
+}
+
+/* Impostazioni vere sulla radio. Sul telecomando restano aperte ma non devono bloccare lo sfondo. */
+function settingsPinnedOnRadio() {
+  return isMonitorSettingsOpen() && !radio?.classList.contains('is-settings-offscreen');
 }
 
 function isDeviceNameEditorOpen() {
@@ -10731,6 +11251,64 @@ const BG_THEMES = [
     }
   },
   {
+    id: 'natale-ambiente',
+    name: 'Natale',
+    thumb: '/img/bg/natale-ambiente-thumb.jpg',
+    image: '/img/bg/natale-ambiente-poster.jpg',
+    videoBg: '/img/bg/natale-ambiente.mp4',
+    approach: true,
+    approachVideo: 'in',
+    videoRadio3d: true,
+    /* Da lontano più obliqua verso destra, come la scrivania.
+       Poi la telecamera si avvicina quasi dritta e si mette di fronte solo alla fine. */
+    videoCameraOnly: true,
+    videoPlateHoldFar: true,
+    videoModelYaw: -0.24,
+    videoPlateTilt: 0.03,
+    videoPlateYaw: -0.36,
+    videoFarFit: 0.68,
+    approachModel: '/img/bg/soggiorno-radio-3d/vintage60-hq.glb',
+    approachModelFull: '/img/bg/soggiorno-radio-3d/vintage60-hq.glb',
+    approachModelClassic: '/img/bg/soggiorno-radio-3d/classic7080-hq.glb',
+    approachModelMini50: '/img/bg/soggiorno-radio-3d/mini50-hq.glb',
+    imgW: 1920,
+    imgH: 1072,
+    /* Piano del tavolo, libero da candela e pallina: radio poggiata, un filo obliqua. */
+    niche: { x: 0.20, y: 0.56, w: 0.38, h: 0.30 },
+    nichePad: 0.006,
+    nicheShrink: 1.0,
+    nicheAlign: 'bottom',
+    nicheBottomGap: 0.012,
+    nicheClassic: {
+      niche: { x: 0.20, y: 0.56, w: 0.38, h: 0.30 },
+      nichePad: 0.006,
+      nicheShrink: 1.0,
+      nicheAlign: 'bottom',
+      nicheBottomGap: 0.012,
+      uiScale: true,
+      fitViewport: true,
+      maxViewFracH: 0.46
+    },
+    nicheVintage50: {
+      niche: { x: 0.20, y: 0.55, w: 0.38, h: 0.32 },
+      nichePad: 0.006,
+      nicheShrink: 1.0,
+      nicheAlign: 'bottom',
+      nicheBottomGap: 0.010,
+      fitViewport: true,
+      maxViewFracH: 0.48
+    },
+    nicheMini50: {
+      niche: { x: 0.26, y: 0.55, w: 0.34, h: 0.34 },
+      nichePad: 0.006,
+      nicheShrink: 1.0,
+      nicheAlign: 'bottom',
+      nicheBottomGap: 0.006,
+      fitViewport: true,
+      maxViewFracH: 0.50
+    }
+  },
+  {
     id: 'sfondo-real',
     name: 'Sfondo Real',
     thumb: '',
@@ -10808,6 +11386,9 @@ function stopWorld3dBg(opts = {}) {
 }
 
 function parkWorld3dBgHandle(handle, themeId) {
+  if (sceneWorldBgHandle && sceneWorldBgHandle !== handle) {
+    try { sceneWorldBgHandle.stop?.(); } catch (e) { /* ignore */ }
+  }
   sceneWorldBgHandle = handle || null;
   sceneWorldBgThemeId = handle ? String(themeId || bgThemeId || '') : '';
 }
@@ -10839,6 +11420,7 @@ function suspendVideoRadioForSkinSlide() {
   classicLive3dRef = null;
   classicLive3dLastQuad = null;
   classicLive3dSuspendedForZoom = false;
+  balloAvantiLockQuad = null;
   radio?.classList.remove('is-live-3d-face');
   if (chassis) {
     chassis.style.transform = '';
@@ -10963,8 +11545,27 @@ window.addEventListener('resize', () => {
   }
 });
 
+function liveQuadIsSane(quad) {
+  const pts = [quad.tl, quad.tr, quad.bl, quad.br];
+  if (!pts.every((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y))) return false;
+  const xs = pts.map((p) => p.x);
+  const ys = pts.map((p) => p.y);
+  const width = Math.max(...xs) - Math.min(...xs);
+  const height = Math.max(...ys) - Math.min(...ys);
+  const vw = Math.max(320, window.innerWidth || 1024);
+  const vh = Math.max(240, window.innerHeight || 600);
+  if (width < 24 || height < 16) return false;
+  if (width > vw * 1.8 || height > vh * 1.8) return false;
+  const area = Math.abs(
+    (quad.tr.x - quad.tl.x) * (quad.bl.y - quad.tl.y)
+    - (quad.bl.x - quad.tl.x) * (quad.tr.y - quad.tl.y)
+  ) * 0.5;
+  return area > 400 && area < vw * vh * 1.6;
+}
+
 function applyClassicLive3dQuad(quad) {
   if (!CLASSIC_LIVE_FACE_3D || !radio || !chassis || !quad) return;
+  if (!liveQuadIsSane(quad)) return;
   if (radioSkinId !== '' && radioSkinId !== 'vintage50' && radioSkinId !== 'mini50') return;
   classicLive3dLastQuad = quad;
   if (classicLive3dSuspendedForZoom) return;
@@ -11107,6 +11708,7 @@ function themeUsesParked3dBg(theme) {
 let bootParkedHandle = null;
 let bootParkedGen = 0;
 let bootParkedInFlight = false;
+let worldGpuCooldownUntil = 0;
 
 /* Snapshot all’arrivo del salotto 3D: all’avvio mostra QUESTO (fisso), non la JPG “lontana”. */
 const SOGGIORNO_FREEZE_KEY = 'mytuner-soggiorno-freeze-v1';
@@ -11148,12 +11750,8 @@ function writeSoggiornoFreeze(dataUrl) {
   }
 }
 
-function captureWorldParkFreeze(handle) {
-  try {
-    const canvas = handle?.el?.querySelector?.('canvas');
-    if (!canvas || canvas.width < 8 || canvas.height < 8) return;
-    writeSoggiornoFreeze(canvas.toDataURL('image/jpeg', 0.84));
-  } catch (e) { /* ignore */ }
+function captureWorldParkFreeze() {
+  /* Non leggere il canvas WebGL: toDataURL a piena risoluzione blocca iPhone e tablet. */
 }
 
 function applySoggiornoFreezeCss() {
@@ -11201,6 +11799,11 @@ function revealBootWorldChassis() {
 async function bootParkedSceneWorld(opts = {}) {
   const theme = BG_THEMES.find((t) => t.id === bgThemeId);
   if (!theme?.approachWorld || !theme.approachModel) return;
+  if (performance.now() < worldGpuCooldownUntil) {
+    revealBootWorldChassis();
+    try { applySoggiornoFreezeCss(); } catch (e) { /* ignore */ }
+    return;
+  }
   if (world3dBgAlive()) {
     revealBootWorldChassis();
     return;
@@ -11250,6 +11853,7 @@ async function bootParkedSceneWorld(opts = {}) {
       preset: theme.approachPreset || 'soggiorno',
       photoAspect: theme.approachPhotoAspect || 0,
       getFace: readGameplayFaceState,
+      finish: classicTextureMode(),
       liveDomFace: matchLiveFace,
       onFaceQuad: null,
       onReady: () => {
@@ -11290,6 +11894,7 @@ async function bootParkedSceneWorld(opts = {}) {
       },
       onFail: () => {
         if (myGen !== bootParkedGen) return;
+        worldGpuCooldownUntil = performance.now() + 20000;
         bootParkedInFlight = false;
         bootParkedHandle = null;
         revealBootWorldChassis();
@@ -11392,10 +11997,6 @@ function ensureStableGameplayPose() {
   if (world3dBgAlive()) {
     const handle = sceneWorldBgHandle;
     try { handle.recalibrateParked?.(); } catch (e) { /* ignore */ }
-    window.setTimeout(() => {
-      if (sceneWorldBgHandle !== handle || !world3dBgAlive()) return;
-      try { captureWorldParkFreeze(handle); } catch (e) { /* ignore */ }
-    }, 150);
   }
   try { placeTuneBridge(); } catch (e) { /* ignore */ }
 }
@@ -11976,11 +12577,13 @@ function ensureSceneVideoDom() {
   video.setAttribute('muted', '');
   video.setAttribute('playsinline', '');
   video.setAttribute('webkit-playsinline', '');
+  /* Solo quando sta davvero riproducendo: loadeddata sul WebView mostra
+     spesso un frame/icona di errore prima del primo fotogramma. */
   video.addEventListener('playing', () => {
     video.classList.add('is-ready');
   });
-  video.addEventListener('loadeddata', () => {
-    video.classList.add('is-ready');
+  video.addEventListener('error', () => {
+    video.classList.remove('is-ready');
   });
 
   root.appendChild(video);
@@ -11997,17 +12600,18 @@ function startSceneVideoBg(theme) {
   const root = ensureSceneVideoDom();
   const video = sceneVideoBg.video;
   sceneVideoBg.active = true;
+  /* Poster solo sul layer CSS: sul <video> Android mostra un’icona di errore in avvio. */
   if (theme.image) {
     root.style.backgroundImage = `url("${theme.image}")`;
-    video.poster = theme.image;
   } else {
     root.style.backgroundImage = '';
-    video.removeAttribute('poster');
   }
+  try { video.removeAttribute('poster'); } catch (e) { /* ignore */ }
   root.classList.add('is-on');
   video.muted = true;
   video.defaultMuted = true;
   video.loop = true;
+  video.playbackRate = 1;
   const nextSrc = `${theme.videoBg}?v=${APP_VERSION}`;
   if (sceneVideoBg.src !== nextSrc) {
     sceneVideoBg.src = nextSrc;
@@ -12017,7 +12621,7 @@ function startSceneVideoBg(theme) {
   }
   if (document.visibilityState !== 'hidden') {
     const p = video.play();
-    if (p) p.catch(() => {});
+    if (p) p.catch(() => { video.classList.remove('is-ready'); });
   }
 }
 
@@ -12143,7 +12747,8 @@ function videoRadioScreenRect(which) {
   /* Classic e Vintage: lo stesso rettangolo già disegnato dal CSS a riposo lontano.
      Così il 3D non sposta la radio una seconda volta. Mini 50 tiene la nicchia. */
   if (which === 'far' && radioSkinId !== 'mini50' && metrics.nearBox && metrics.scale > 0) {
-    const s = 0.88 / metrics.scale;
+    const farFit = Number(videoCamLoop.theme?.videoFarFit);
+    const s = (Number.isFinite(farFit) ? farFit : 0.88) / metrics.scale;
     const w = metrics.nearBox.w * s;
     const h = metrics.nearBox.h * s;
     if (w > 40 && h > 30) {
@@ -12160,6 +12765,12 @@ function videoRadioScreenRect(which) {
   return { left: box.left, top: box.top, width: box.w, height: box.h };
 }
 
+function videoPlateIsFlat(theme = videoCamLoop.theme) {
+  const tilt = Math.abs(Number(theme?.videoPlateTilt) || 0);
+  const yaw = Math.abs(Number(theme?.videoPlateYaw) || 0);
+  return tilt < 0.001 && yaw < 0.001;
+}
+
 function stopVideoRadio3d() {
   videoRadio3dGen += 1;
   const handle = videoRadio3dHandle;
@@ -12172,6 +12783,12 @@ function stopVideoRadio3d() {
 
 function startVideoRadio3d(theme) {
   if (!theme?.videoRadio3d || !theme.videoBg) return;
+  /* Radio piatta sul video: la facciata 3D (matrix) ritaglia la 70/80 all’avvio e dopo lo standby. */
+  if (videoPlateIsFlat(theme)) {
+    stopVideoRadio3d();
+    try { clearClassicLive3dFace(); } catch (e) { /* ignore */ }
+    return;
+  }
   const myGen = ++videoRadio3dGen;
   const prev = videoRadio3dHandle;
   videoRadio3dHandle = null;
@@ -12186,6 +12803,12 @@ function startVideoRadio3d(theme) {
     const handle = mod.playApproach3D({
       modelUrl: `${modelPath}?v=${APP_VERSION}`,
       videoPlate: true,
+      plateTilt: videoPlateAmount('videoPlateTilt', 0.11),
+      plateYaw: videoPlateAmount('videoPlateYaw', 0),
+      plateFixed: Boolean(theme.videoPlateFixed),
+      plateHoldFar: Boolean(theme.videoPlateHoldFar),
+      finish: classicTextureMode(),
+      pose: Number.isFinite(theme.videoModelYaw) ? { rotY: theme.videoModelYaw } : null,
       targetEl: chassis,
       initialT: videoCamLoop.p,
       getFarRect: () => videoRadioScreenRect('far'),
@@ -12196,7 +12819,7 @@ function startVideoRadio3d(theme) {
         try {
           /* Salotto avanti: il modello non deve riposizionare la radio all’arrivo.
              Resta sulla prima posa, poi la segue solo mentre la camera è già in viaggio. */
-          if (theme.id === 'ballo-salotto' && radioSkinId !== 'mini50' && balloAvantiLockQuad) {
+          if (!theme.videoCameraOnly && videoApproachLocksFarPose(theme) && balloAvantiLockQuad) {
             const pNow = videoCamLoop.p;
             if (videoCamLoop.phase === 'hold-start' || pNow < 0.03) {
               applyClassicLive3dQuad(balloAvantiLockQuad);
@@ -12331,14 +12954,40 @@ function computeVideoCameraMetrics(theme, skinId = radioSkinId) {
   };
 }
 
-/* Stessa curva della camera 3D: poca inclinazione, spalmata su tutto il viaggio. */
+function videoPlateAmount(key, fallback) {
+  const n = Number(videoCamLoop.theme?.[key]);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+/* Stessa curva della camera 3D: poca inclinazione, spalmata su tutto il viaggio. A fine corsa è zero. */
 function videoPlateTiltRad(t) {
   const u = 1 - Math.max(0, Math.min(1, t));
-  return 0.11 * u;
+  return videoPlateAmount('videoPlateTilt', 0.11) * u;
+}
+
+function videoPlateYawRad(t) {
+  const u = 1 - Math.max(0, Math.min(1, t));
+  return videoPlateAmount('videoPlateYaw', 0) * u;
+}
+
+function videoApproachLocksFarPose(theme = videoCamLoop.theme) {
+  return Boolean(theme?.videoRadio3d && theme.approachVideo !== 'out' && radioSkinId !== 'mini50');
+}
+
+/* Scala della radio rispetto al gameplay, alla stessa posa della camera. A fine corsa è 1. */
+function videoChassisScale(t, skinId = radioSkinId) {
+  const scale = videoCamLoop.metrics && videoCamLoop.metrics.scale > 1.001
+    ? videoCamLoop.metrics.scale
+    : 1;
+  const u = Math.max(0, Math.min(1, Number(t) || 0));
+  const sBase = scale > 1.001 ? Math.pow(scale, u) / scale : 1;
+  if (skinId === 'mini50' || videoPlateIsFlat()) return sBase;
+  const ease = 0.72 * u + 0.28 * u * u * (3 - 2 * u);
+  return sBase * (0.88 + 0.12 * ease);
 }
 
 /* Rettangolo frontale → trapezio della camera alzata, così il modello non sposta la radio. */
-function videoPlateTiltedQuad(rect, tilt) {
+function videoPlateTiltedQuad(rect, tilt, yaw = 0) {
   if (!rect || !(rect.width > 40) || !(rect.height > 30)) return null;
   const vw = Math.max(1, window.innerWidth || 1);
   const vh = Math.max(1, window.innerHeight || 1);
@@ -12359,7 +13008,14 @@ function videoPlateTiltedQuad(rect, tilt) {
     toWorld(rect.left, rect.top + rect.height),
     toWorld(rect.left + rect.width, rect.top + rect.height)
   ];
-  const cam = { x: 0, y: Math.sin(tilt) * D, z: Math.cos(tilt) * D };
+  const cyaw = Math.cos(yaw);
+  const syaw = Math.sin(yaw);
+  const cam0 = { x: 0, y: Math.sin(tilt) * D, z: Math.cos(tilt) * D };
+  const cam = {
+    x: cam0.x * cyaw + cam0.z * syaw,
+    y: cam0.y,
+    z: -cam0.x * syaw + cam0.z * cyaw
+  };
   const blen = Math.hypot(cam.x, cam.y, cam.z) || 1;
   const back = { x: cam.x / blen, y: cam.y / blen, z: cam.z / blen };
   let rx = back.z;
@@ -12423,36 +13079,34 @@ function applyVideoCameraFrame(metrics, p, opts = {}) {
   if (opts.videoOnly) return;
   if (videoRadio3dHandle) {
     try { videoRadio3dHandle.setT(t); } catch (e) { /* ignore */ }
-    return;
+    if (!videoPlateIsFlat()) return;
   }
   if (
-    videoCamLoop.theme?.id === 'ballo-salotto'
-    && radioSkinId !== 'mini50'
+    videoApproachLocksFarPose(videoCamLoop.theme)
     && balloAvantiLockQuad
     && (videoCamLoop.phase === 'hold-start' || t < 0.03)
   ) {
     applyClassicLive3dQuad(balloAvantiLockQuad);
     return;
   }
-  const sChBase = sVid / metrics.scale;
   /* Stessa scala del modello 3D: su salotto avanti la radio nasce già alla misura lontana. */
   const videoFarShrink = Boolean(videoCamLoop.theme?.videoRadio3d && radioSkinId !== 'mini50');
-  const sCh = videoFarShrink
-    ? sChBase * (0.88 + 0.12 * (0.72 * t + 0.28 * t * t * (3 - 2 * t)))
-    : sChBase;
-  /* Classic e Vintage: la posa CSS è già quella inclinata della camera.
-     Quando il modello arriva non c’è un secondo spostamento. Mini 50 no. */
-  if (videoFarShrink) {
-    const tilt = videoPlateTiltRad(t);
-    if (tilt > 0.001) {
-      const w = metrics.nearBox.w * sCh;
-      const h = metrics.nearBox.h * sCh;
-      const rect = { left: cx - w / 2, top: cy - h / 2, width: w, height: h };
-      const quad = videoPlateTiltedQuad(rect, tilt);
-      if (quad) {
-        if (videoCamLoop.theme?.id === 'ballo-salotto' && !balloAvantiLockQuad) {
-          balloAvantiLockQuad = quad;
-        }
+  const sCh = videoCamLoop.theme?.videoRadio3d
+    ? videoChassisScale(t, radioSkinId)
+    : (sVid / metrics.scale);
+  /* La matrix CSS piega la faccia come un cartone. Natale la lascia alla telecamera 3D. */
+  if (videoFarShrink && !videoCamLoop.theme?.videoCameraOnly) {
+      const tilt = videoPlateTiltRad(t);
+      const yaw = videoPlateYawRad(t);
+      if (tilt > 0.001 || Math.abs(yaw) > 0.001) {
+        const w = metrics.nearBox.w * sCh;
+        const h = metrics.nearBox.h * sCh;
+        const rect = { left: cx - w / 2, top: cy - h / 2, width: w, height: h };
+        const quad = videoPlateTiltedQuad(rect, tilt, yaw);
+        if (quad) {
+          if (videoApproachLocksFarPose(videoCamLoop.theme) && !balloAvantiLockQuad) {
+            balloAvantiLockQuad = quad;
+          }
         applyClassicLive3dQuad(quad);
         return;
       }
@@ -12549,7 +13203,7 @@ function startInteractiveCameraEngine(theme, opts = {}) {
 
   const isOut = !isClickZoom && theme.approachVideo === 'out';
   const animStartNear = isClickZoom && Boolean(opts.animStartNear);
-  const startZoomedForSettings = !isClickZoom && isMonitorSettingsOpen();
+  const startZoomedForSettings = !isClickZoom && settingsPinnedOnRadio();
   const startP = (isOut || animStartNear || startZoomedForSettings) ? 1 : 0;
   const firstTargetP = (isOut || animStartNear || startZoomedForSettings) ? 0 : 1;
 
@@ -12719,7 +13373,7 @@ function startInteractiveCameraEngine(theme, opts = {}) {
       }
       if (videoCamLoop.phase !== 'fast-zoom') triggerVideoFastZoomToNear();
     }
-    const settingsOpen = isMonitorSettingsOpen();
+    const settingsOpen = settingsPinnedOnRadio();
 
     if (settingsOpen) {
       if (!isClickZoom) {
@@ -14116,6 +14770,7 @@ async function playSceneApproach3D(theme, opts = {}) {
       pose: theme.id === 'banco-falegname' ? null : readApproach3dPose(theme.id),
       preset: theme.approachPreset || 'soggiorno',
       photoAspect: theme.approachPhotoAspect || 0,
+      finish: classicTextureMode(),
       getFace: readGameplayFaceState,
       liveDomFace: useLiveDomFace,
       onFaceQuad: useLiveDomFace ? (q) => {
@@ -14212,6 +14867,7 @@ async function playSceneApproach3D(theme, opts = {}) {
           try { handle?.stop?.(); } catch (e) { /* ignore */ }
           return;
         }
+        worldGpuCooldownUntil = performance.now() + 20000;
         /* WebGL perso a schermo off / standby: non lasciare marrone trasparente */
         if (radio?.classList.contains('has-world-3d-bg') || sceneWorldBgHandle) {
           approachInFlight = false;
@@ -14282,9 +14938,12 @@ function playSceneApproach(theme, opts = {}) {
   }
   clearPoseNicheLock();
   sceneApproachArmedAt = performance.now();
-  /* Chiudi settings senza toccare il layout corrente prima che parta il 3D. */
+  /* Dal telecomando le impostazioni restano sul telefono: sulla radio si nascondono solo in vista. */
   try {
-    if (isMonitorSettingsOpen()) openMonitorSettings(false);
+    if (isMonitorSettingsOpen()) {
+      if (settingsMirror.active) radio?.classList.add('is-settings-offscreen');
+      else openMonitorSettings(false);
+    }
   } catch (e) { /* ignore */ }
 
   if (theme.approachVideo && theme.videoBg) {
@@ -14346,6 +15005,10 @@ function selectBgTheme(id, opts = {}) {
   bgThemeId = next;
   persistBgThemeId();
   try { discardVintageWarm(); } catch (e) { /* ignore */ }
+  /* Telecomando girato sulle impostazioni: la radio mostra lo sfondo, il telefono tiene il pannello. */
+  try {
+    if (settingsMirror.active && isMonitorSettingsOpen()) radio?.classList.add('is-settings-offscreen');
+  } catch (e) { /* ignore */ }
   if (!theme?.approach || skipApproach) {
     cancelBootParkedSceneWorld();
     /* Skip-approach (swipe temi): SEMPRE spegni il world precedente.
@@ -14379,6 +15042,9 @@ function selectBgTheme(id, opts = {}) {
 
 let approach3dPreloaded = false;
 function preloadApproach3DAssets() {
+  /* iPhone: non decodificare tutti i GLB in anticipo. Il salotto da solo è ~23 MB
+     e, sommato agli altri modelli, Safari rallenta tutta l’app. */
+  if (isIOS) return;
   if (approach3dPreloaded) return;
   approach3dPreloaded = true;
   try { warmFalegnameBgMemory(); } catch (e) { /* ignore */ }
@@ -14828,6 +15494,53 @@ function applyLiveChassisFace(skinId = radioSkinId) {
   }
 }
 
+function classicTextureMode() {
+  return radioSkinId === '' && classicTexture === 'wood' ? 'wood' : 'black';
+}
+
+function paintTextureList() {
+  document.querySelectorAll('#monitorTexturePane [data-texture]').forEach((btn) => {
+    const on = (btn.dataset.texture || '') === classicTexture;
+    btn.classList.toggle('is-selected', on);
+    btn.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+}
+
+function applyClassicTexture() {
+  const wood = classicTextureMode() === 'wood';
+  radio?.classList.toggle('texture-wood', wood);
+  const mode = wood ? 'wood' : 'black';
+  const btn = document.getElementById('btnTextureSettings');
+  if (btn) btn.hidden = radioSkinId !== '';
+  paintTextureList();
+  const push = (handle) => { try { handle?.setFinish?.(mode); } catch (e) { /* ignore */ } };
+  push(sceneApproach3dHandle);
+  push(sceneWorldBgHandle);
+  push(videoRadio3dHandle);
+  try { classicFinishExtra(mode); } catch (e) { /* ignore */ }
+}
+
+function setClassicTexture(mode) {
+  if (radioSkinId !== '') return;
+  classicTexture = mode === 'wood' ? 'wood' : 'black';
+  try { localStorage.setItem(CLASSIC_TEXTURE_KEY, classicTexture); } catch (e) { /* ignore */ }
+  applyClassicTexture();
+  flash(classicTexture === 'wood' ? 'MARRONE' : 'METAL BLACK', true);
+}
+
+function openTexturePane(on, opts = {}) {
+  if (radioSkinId !== '') return;
+  if (on) {
+    applyClassicTexture();
+    showSettingsPage('texture', { dir: opts.dir || 'forward', instant: opts.instant });
+    paintSettingsFocus();
+  } else {
+    showSettingsPage('home2', { dir: opts.dir || 'back', instant: opts.instant });
+    paintSettingsFocus();
+  }
+  scheduleRemoteState();
+}
+
 function applyRadioSkin(opts = {}) {
   try {
     if (!radio) return;
@@ -14838,6 +15551,7 @@ function applyRadioSkin(opts = {}) {
     radio.classList.toggle('skin-vintage50', v50);
     radio.classList.toggle('skin-mini50', m50);
     try { applyLiveChassisFace(radioSkinId); } catch (e) { /* ignore */ }
+    try { applyClassicTexture(); } catch (e) { /* ignore */ }
     if ((v50 || m50) && state.viewMode === 'video') {
       try { if (panelZoomMode === 'tv') setPanelZoom(''); } catch (e) { /* ignore */ }
       try { toggleViewMode({ silent: true, restoreSettings: false }); } catch (e) { /* ignore */ }
@@ -14923,7 +15637,10 @@ function selectRadioSkin(id, opts = {}) {
     : (radioSkinId === 'mini50' ? 'MINI RADIO 50' : 'CLASSIC 70/80');
   if (!opts.silent) flash(label, true);
   if (!opts.keepSettings) {
-    try { openMonitorSettings(false); } catch (e) { /* ignore */ }
+    try {
+      if (settingsMirror.active && isMonitorSettingsOpen()) radio?.classList.add('is-settings-offscreen');
+      else openMonitorSettings(false);
+    } catch (e) { /* ignore */ }
   }
   if (!opts.light) {
     try { syncDisplayEditUi(); } catch (e) { /* ignore */ }
@@ -15253,7 +15970,7 @@ function prepareGhostSettings(ghostChassis) {
   const panel = ghostChassis.querySelector('.monitor-settings');
   const cast = ghostChassis.querySelector('.monitor-cast');
   const swipe = ghostChassis.querySelector('.settings-swipe-zone');
-  const open = isMonitorSettingsOpen();
+  const open = settingsPinnedOnRadio();
 
   if (!open) {
     [panel, cast, swipe].forEach((el) => {
@@ -15299,6 +16016,8 @@ function decorateSkinGhost(ghost, ghostChassis, nextId) {
   const m50 = nextId === 'mini50';
   ghost.classList.toggle('skin-vintage50', v50);
   ghost.classList.toggle('skin-mini50', m50);
+  /* Classic legno: la radio in arrivo è già della texture scelta, non metal che poi cambia. */
+  ghost.classList.toggle('texture-wood', !v50 && !m50 && classicTexture === 'wood');
   ghost.classList.toggle('is-display-edit', Boolean((v50 || m50) && displayEditOn));
   if (v50 || m50) {
     ghostChassis.querySelectorAll('.glass').forEach((el) => el.classList.remove('is-video'));
@@ -15370,7 +16089,9 @@ function buildRadioSkinGhost(nextId) {
   /* Nicchia/formato PROPRI della radio in arrivo sul TEMA corrente */
   const nicheSkin = nextId === 'vintage50' ? 'vintage50' : (nextId === 'mini50' ? 'mini50' : 'classic');
   const nicheSkinId = nicheSkin === 'classic' ? '' : nicheSkin;
-  const niche = computeNicheLayout(nicheSkinId);
+  /* Video (Natale): la nicchia lontana rimpicciolirebbe la radio in arrivo, poi il commit la riallargherebbe. */
+  const videoDrivesSize = Boolean(videoCamLoop.active && videoCamLoop.themeId === bgThemeId);
+  const niche = videoDrivesSize ? null : computeNicheLayout(nicheSkinId);
   const themeNow = BG_THEMES.find((t) => t.id === bgThemeId);
   const nicheParams = themeNow ? nicheParamsForSkin(themeNow, nicheSkinId) : null;
   if (niche) {
@@ -15851,10 +16572,22 @@ function onSkinSlidePointerMove(event) {
     skinSlide.ghost = built.ghost;
     skinSlide.ghostChassis = built.ghostChassis;
     /* Congela anche la radio in arrivo (già skin giusta): niente ridimensionamenti a metà gesto. */
+    const videoDrivesSize = Boolean(videoCamLoop.active && videoCamLoop.themeId === bgThemeId);
+    if (videoDrivesSize && built.ghost) {
+      built.ghost.classList.remove('is-scene-niche', 'is-classic-niche-uiscale');
+      ['--niche-left', '--niche-top', '--niche-w', '--niche-h', '--classic-niche-scale'].forEach((prop) => {
+        built.ghost.style.removeProperty(prop);
+      });
+      built.ghostChassis.style.removeProperty('width');
+      built.ghostChassis.style.removeProperty('height');
+      built.ghostChassis.style.removeProperty('max-width');
+      built.ghostChassis.style.removeProperty('max-height');
+    }
     void built.ghostChassis.offsetWidth;
     const ghostRect = built.ghostChassis.getBoundingClientRect();
-    const ghostW = Math.round(ghostRect.width) || Math.round(liveRect.width);
-    const ghostH = Math.round(ghostRect.height) || Math.round(liveRect.height);
+    const poseScale = videoDrivesSize ? videoChassisScale(videoCamLoop.p, skinSlide.nextId) : 1;
+    const ghostW = Math.round((ghostRect.width || liveRect.width) * poseScale);
+    const ghostH = Math.round((ghostRect.height || liveRect.height) * poseScale);
     built.ghostChassis.style.setProperty('width', `${ghostW}px`, 'important');
     built.ghostChassis.style.setProperty('height', `${ghostH}px`, 'important');
     built.ghostChassis.style.setProperty('max-width', 'none', 'important');
@@ -16396,6 +17129,7 @@ function openEditDisplayPane(on, opts = {}) {
 const APPROACH3D_POSE_KEY = 'mytuner-approach3d-pose-v1';
 let edit3dOn = false;
 let edit3dHandle = null;
+classicFinishExtra = (mode) => { try { edit3dHandle?.setFinish?.(mode); } catch (e) { /* ignore */ } };
 let edit3dThemeId = '';
 let edit3dPoseDraft = null;
 
@@ -16554,6 +17288,7 @@ async function startEdit3dSession() {
       pose: edit3dPoseDraft,
       preset: theme.approachPreset || 'soggiorno',
       photoAspect: theme.approachPhotoAspect || 0,
+      finish: classicTextureMode(),
       onPoseChange: (p) => { edit3dPoseDraft = p; },
       getFace: readGameplayFaceState,
       onFail: () => {
@@ -17446,7 +18181,9 @@ try { paintBgThemeList(); } catch (e) { /* ignore */ }
     applyStableApproachBridge(bootTheme);
     /* Non rubare banda a salotto.glb durante il boot: preload altri sfondi dopo. */
     try { bootParkedSceneWorld({ keepChassisVisible: true }); } catch (e) { /* ignore */ }
-    window.setTimeout(() => { try { preloadApproach3DAssets(); } catch (e) { /* ignore */ } }, 3500);
+    if (!isIOS) {
+      window.setTimeout(() => { try { preloadApproach3DAssets(); } catch (e) { /* ignore */ } }, 3500);
+    }
   }
 }
 /* Dopo decode HQ: riapplica il framing di fine-animazione (non il vuoto intero). */
@@ -17461,8 +18198,18 @@ syncBgAnimationSchedule();
 window.addEventListener('resize', scheduleFullscreenFit, { passive: true });
 window.addEventListener('orientationchange', scheduleFullscreenFit, { passive: true });
 if (window.visualViewport) {
-  window.visualViewport.addEventListener('resize', scheduleFullscreenFit, { passive: true });
-  window.visualViewport.addEventListener('scroll', scheduleFullscreenFit, { passive: true });
+  let vvW = 0;
+  let vvH = 0;
+  const onVisualViewport = () => {
+    const w = Math.round(window.visualViewport.width);
+    const h = Math.round(window.visualViewport.height);
+    if (w === vvW && h === vvH) return;
+    vvW = w;
+    vvH = h;
+    scheduleFullscreenFit();
+  };
+  window.visualViewport.addEventListener('resize', onVisualViewport, { passive: true });
+  window.visualViewport.addEventListener('scroll', onVisualViewport, { passive: true });
 }
 
 /* ——— Smartphone landscape: dimensione radio Standard / Full (tutte le skin) ——— */
@@ -17602,6 +18349,7 @@ function openMonitorSettings(on, opts = {}) {
   const btn = document.getElementById('btnSpecSettings');
   if (!panel) return;
   const preservePage = Boolean(opts.preservePage);
+  if (on) radio?.classList.remove('is-settings-offscreen');
   if (on) {
     try { openCastPicker(false); } catch (e) { /* ignore */ }
     /* Nuova apertura manuale: non ripristinare una sospensione video */
@@ -18806,7 +19554,7 @@ function settingsNeighbor(dir) {
   const forward = dir === 'forward';
   /* home2: orizzontale avanti no; indietro (sx→dx) esce dal menu */
   if (settingsPage === 'home2') return forward ? null : '__close__';
-  if (settingsPage === 'radios' || settingsPage === 'editDisplay' || settingsPage === 'animation' || settingsPage === 'sounds') {
+  if (settingsPage === 'radios' || settingsPage === 'editDisplay' || settingsPage === 'animation' || settingsPage === 'texture' || settingsPage === 'sounds') {
     return forward ? null : 'home2';
   }
   if (forward) {
@@ -19074,7 +19822,9 @@ function settingsEnter() {
   else if (btn.dataset.set === 'radio') openRadiosPane(true);
   else if (btn.dataset.set === 'editDisplay') openEditDisplayPane(true);
   else if (btn.dataset.set === 'animation') openAnimationPane(true);
+  else if (btn.dataset.set === 'texture') openTexturePane(true);
   else if (btn.dataset.set === 'sounds') openUiFxPane(true);
+  else if (btn.dataset.texture) setClassicTexture(btn.dataset.texture);
   else if (btn.dataset.radio !== undefined) selectRadioSkin(btn.dataset.radio || '');
 }
 
@@ -19690,7 +20440,8 @@ function remoteSnapshot() {
       group: Boolean(r?.group),
       folder: Boolean(r?.folder),
       more: Boolean(r?.more),
-      back: Boolean(r?.back)
+      back: Boolean(r?.back),
+      tv: Boolean(!r?.folder && castRouteIsTv(r))
     })),
     settingsOpen: isMonitorSettingsOpen(),
     settingsEditor: isDeviceNameEditorOpen() || isAlarmEditorOpen() || isStationsPaneOpen(),

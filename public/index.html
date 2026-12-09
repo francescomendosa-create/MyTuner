@@ -13,10 +13,9 @@
 <link rel="icon" href="/icons/icon-192.png" type="image/png" sizes="192x192">
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <meta name="application-name" content="MyTuner">
-<link rel="stylesheet" href="css/radio.css?v=663">
+<link rel="preload" as="image" href="img/skins/classic-wood.jpg">
+<link rel="stylesheet" href="css/radio.css?v=702">
 <link rel="preload" as="image" href="img/bg/banco-falegname-vuoto.jpg?v=489">
-<link rel="preload" as="image" href="img/bg/banco-falegname-hq.jpg?v=489">
-<link rel="preload" as="image" href="img/bg/banco-falegname-detail-hd.jpg?v=489">
 <link rel="preload" as="image" href="img/skins/vintage-50-face.jpg?v=270">
 <link rel="preload" as="image" href="img/skins/vintage-50-crown.png?v=262">
 <link rel="preload" as="image" href="img/skins/vintage-50-spin.png?v=262" fetchpriority="high">
@@ -77,6 +76,7 @@ window.__onGCastApiAvailable = function (isAvailable) {
     <i class="v50-dial-lamp is-wx-cloud" id="v50WxCloud" aria-hidden="true"></i>
     <i class="v50-dial-lamp is-wx-rain" id="v50WxRain" aria-hidden="true"></i>
     <i class="v50-alarm-lamp" id="v50AlarmLamp" aria-hidden="true"></i>
+    <i class="v50-cast-lamp" id="v50CastLamp" aria-hidden="true"></i>
     <i class="v50-signal-led" id="v50SignalLed" aria-hidden="true" title="Segnale"></i>
     <i class="v50-screw-cap" id="v50ScrewCap" aria-hidden="true"></i>
     <i class="v50-screw-cap-bot" id="v50ScrewCapBot" aria-hidden="true"></i>
@@ -163,6 +163,7 @@ window.__onGCastApiAvailable = function (isAvailable) {
                 <i class="dial-lamp-strip dial-lamp-fm"></i>
                 <i class="dial-lamp-strip dial-lamp-am"></i>
               </i>
+              <div class="fm-preset-marks" id="fmPresetMarks" aria-hidden="true"></div>
               <span class="stereo-pilot" id="stereoPilot" aria-hidden="true">
                 <i class="stereo-pilot-dot"></i>
                 <span class="stereo-pilot-lab">STEREO</span>
@@ -212,6 +213,12 @@ window.__onGCastApiAvailable = function (isAvailable) {
                 <div class="needle" id="dialNeedle"></div>
               </div>
               <div class="dial-status-icos" id="dialStatusIcos">
+                <button type="button" class="dial-cast-ico" id="dialCastIco" aria-label="Cast" title="Cast" aria-pressed="false">
+                  <svg viewBox="0 0 64 64" focusable="false" aria-hidden="true">
+                    <path d="M18 26h10l12-10v32L28 38H18z" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linejoin="round"/>
+                    <path d="M44 24c3.2 3 3.2 13 0 16M50 18c6 6 6 22 0 28" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+                  </svg>
+                </button>
                 <button type="button" class="dial-wa-ico" id="dialWaIco" aria-label="WhatsApp" title="WhatsApp" aria-pressed="false">
                   <svg viewBox="0 0 24 24" focusable="false" aria-hidden="true">
                     <path fill="currentColor" d="M12.04 2c-5.46 0-9.91 4.45-9.91 9.91 0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.82 9.82 0 0 0 12.04 2m.01 1.67c2.2 0 4.26.86 5.82 2.42a8.23 8.23 0 0 1 2.41 5.83c0 4.54-3.7 8.23-8.24 8.23-1.48 0-2.93-.39-4.19-1.15l-.3-.17-3.12.82.83-3.04-.2-.31a8.2 8.2 0 0 1-1.26-4.38c0-4.54 3.7-8.24 8.25-8.24m4.52 10.6c-.25-.12-1.47-.72-1.7-.8-.23-.09-.39-.12-.56.12-.16.25-.64.8-.79.96-.14.17-.3.19-.55.06-.25-.12-1.05-.39-2-1.23-.74-.66-1.23-1.48-1.38-1.73-.14-.25-.02-.38.11-.51.11-.11.25-.3.37-.44.12-.14.16-.25.25-.41.08-.17.04-.31-.02-.43-.06-.12-.56-1.35-.76-1.84-.2-.48-.4-.42-.56-.42h-.48c-.17 0-.43.06-.66.31-.22.25-.86.85-.86 2.07 0 1.22.89 2.39 1.01 2.56.12.17 1.75 2.67 4.23 3.74 2.49 1.07 2.49.71 2.94.67.45-.04 1.47-.6 1.67-1.18.21-.58.21-1.07.14-1.18-.06-.1-.22-.17-.47-.29"/>
@@ -261,11 +268,12 @@ window.__onGCastApiAvailable = function (isAvailable) {
             <div class="spec-well">
               <div class="bars" id="bars">
                 <div class="spec-pause is-hidden" id="specPause" aria-hidden="true">
-                  <span class="spec-pause-ch" data-i="0"><span class="spec-pause-ch-glyph">P</span><span class="spec-pause-ch-ground" aria-hidden="true">P</span></span>
-                  <span class="spec-pause-ch" data-i="1"><span class="spec-pause-ch-glyph">A</span><span class="spec-pause-ch-ground" aria-hidden="true">A</span></span>
-                  <span class="spec-pause-ch" data-i="2"><span class="spec-pause-ch-glyph">U</span><span class="spec-pause-ch-ground" aria-hidden="true">U</span></span>
-                  <span class="spec-pause-ch" data-i="3"><span class="spec-pause-ch-glyph">S</span><span class="spec-pause-ch-ground" aria-hidden="true">S</span></span>
-                  <span class="spec-pause-ch" data-i="4"><span class="spec-pause-ch-glyph">A</span><span class="spec-pause-ch-ground" aria-hidden="true">A</span></span>
+                  <span class="spec-pause-ch is-bars" data-i="0" aria-hidden="true"><i></i><i></i></span>
+                  <span class="spec-pause-ch" data-i="1"><span class="spec-pause-ghost">8</span><span class="spec-pause-seg">P</span></span>
+                  <span class="spec-pause-ch" data-i="2"><span class="spec-pause-ghost">8</span><span class="spec-pause-seg">A</span></span>
+                  <span class="spec-pause-ch" data-i="3"><span class="spec-pause-ghost">8</span><span class="spec-pause-seg">V</span></span>
+                  <span class="spec-pause-ch" data-i="4"><span class="spec-pause-ghost">8</span><span class="spec-pause-seg">5</span></span>
+                  <span class="spec-pause-ch" data-i="5"><span class="spec-pause-ghost">8</span><span class="spec-pause-seg">A</span></span>
                 </div>
                 <div class="spec-farewell is-hidden" id="specFarewell" aria-hidden="true">
                   <span class="spec-farewell-ch">B</span>
@@ -445,6 +453,16 @@ window.__onGCastApiAvailable = function (isAvailable) {
                 </span>
                 <span class="monitor-set-lab">SUONI</span>
               </button>
+              <button type="button" class="monitor-set-ico-btn" id="btnTextureSettings" data-set="texture" role="option" aria-label="Texture" hidden>
+                <span class="monitor-set-ico" aria-hidden="true">
+                  <svg viewBox="0 0 64 64" focusable="false">
+                    <rect x="10" y="14" width="44" height="36" rx="4" fill="none" stroke="currentColor" stroke-width="3.2"/>
+                    <path d="M14 40c6-8 10-8 16 0s10 8 20 0" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+                    <path d="M14 30c8-6 12-2 18 2s10 4 18-2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+                  </svg>
+                </span>
+                <span class="monitor-set-lab">TEXTURE</span>
+              </button>
             </div>
             <div class="monitor-edit-display settings-page" id="monitorEditDisplayPane" aria-label="Modifica">
               <div class="edit-display-title edit-display-page-title">MODIFICA</div>
@@ -515,6 +533,16 @@ window.__onGCastApiAvailable = function (isAvailable) {
                 <button type="button" class="anim-interval-btn" data-sec="15" role="option">15s</button>
                 <button type="button" class="anim-interval-btn" data-sec="20" role="option">20s</button>
               </div>
+            </div>
+            <div class="monitor-settings-icons settings-page monitor-texture-page" id="monitorTexturePane" role="listbox" aria-label="Texture Classic 70/80">
+              <button type="button" class="monitor-set-ico-btn" data-texture="black" role="option" aria-label="Metal Black">
+                <span class="texture-swatch texture-swatch-black" aria-hidden="true"></span>
+                <span class="monitor-set-lab">METAL BLACK</span>
+              </button>
+              <button type="button" class="monitor-set-ico-btn" data-texture="wood" role="option" aria-label="Marrone">
+                <span class="texture-swatch texture-swatch-wood" aria-hidden="true"></span>
+                <span class="monitor-set-lab">MARRONE</span>
+              </button>
             </div>
             <div class="monitor-settings-icons settings-page monitor-radios-page" id="monitorRadiosBody" role="listbox" aria-label="Modelli radio">
               <button type="button" class="monitor-set-ico-btn monitor-radio-card" id="btnRadioClassic" data-radio="" role="option" aria-label="Classic 70/80">
@@ -667,9 +695,15 @@ window.__onGCastApiAvailable = function (isAvailable) {
           <div class="monitor-cast is-hidden" id="monitorCast" aria-label="Dispositivi Cast">
             <div class="monitor-cast-head">
               <span class="monitor-cast-title">CAST</span>
-              <button type="button" class="monitor-settings-close" id="btnMonitorCastClose" aria-label="Chiudi Cast">×</button>
+              <span class="monitor-cast-head-right">
+                <button type="button" class="monitor-cast-refresh" id="btnCastRefresh">AGGIORNA</button>
+                <button type="button" class="monitor-settings-close" id="btnMonitorCastClose" aria-label="Chiudi Cast">×</button>
+              </span>
             </div>
-            <div class="monitor-cast-list" id="monitorCastList" role="listbox" aria-label="Casse Cast"></div>
+            <div class="monitor-cast-stage" id="monitorCastStage">
+              <div class="monitor-cast-list" id="monitorCastList" role="listbox" aria-label="Casse Cast"></div>
+              <div class="monitor-cast-list is-peek" id="monitorCastListPeek" aria-hidden="true"></div>
+            </div>
             <div class="monitor-cast-empty" id="monitorCastEmpty">Cerca dispositivi…</div>
           </div>
           </div>
@@ -858,7 +892,7 @@ window.__onGCastApiAvailable = function (isAvailable) {
               <div class="lbl compact">PRESET</div>
               <div class="key-well preset-well">
                 <i class="preset-led" aria-hidden="true"></i>
-                <button type="button" class="key" id="btnPreset" aria-label="Memorie. Tieni premuto per salvare."></button>
+                <button type="button" class="key" id="btnPreset" aria-label="Memorie. Tieni premuto mezzo secondo per salvare, un secondo e mezzo per cancellare."></button>
               </div>
             </div>
           </div>
@@ -907,7 +941,7 @@ window.__onGCastApiAvailable = function (isAvailable) {
     <span class="cast-remote-gate-hint">Tocca per scegliere la cassa</span>
   </button>
 </div>
-<script src="js/native-bridge.js?v=663"></script>
-<script type="module" src="js/main.js?v=663"></script>
+<script src="js/native-bridge.js?v=702"></script>
+<script type="module" src="js/main.js?v=702"></script>
 </body>
 </html>

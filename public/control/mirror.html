@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@300;400;500&family=Great+Vibes&family=Share+Tech+Mono&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/radio.css?v=663" />
+  <link rel="stylesheet" href="/css/radio.css?v=702" />
   <style>
     html, body {
       margin: 0;
@@ -90,12 +90,17 @@
       grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
     }
     #mirrorRoot #monitorHome2Body {
-      grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+      grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+      grid-template-rows: auto auto !important;
+      align-content: center !important;
     }
+    #mirrorRoot #monitorHome2Body > .monitor-set-ico-btn:nth-child(1) { grid-column: 1 / span 2 !important; grid-row: 1 !important; }
+    #mirrorRoot #monitorHome2Body > .monitor-set-ico-btn:nth-child(2) { grid-column: 3 / span 2 !important; grid-row: 1 !important; }
+    #mirrorRoot #monitorHome2Body > .monitor-set-ico-btn:nth-child(3) { grid-column: 5 / span 2 !important; grid-row: 1 !important; }
+    #mirrorRoot #monitorHome2Body > .monitor-set-ico-btn:nth-child(4) { grid-column: 2 / span 2 !important; grid-row: 2 !important; }
+    #mirrorRoot #monitorHome2Body > .monitor-set-ico-btn:nth-child(5) { grid-column: 4 / span 2 !important; grid-row: 2 !important; }
     #mirrorRoot #monitorSettingsBody .monitor-set-ico-btn,
     #mirrorRoot #monitorHome2Body .monitor-set-ico-btn {
-      grid-column: auto !important;
-      grid-row: auto !important;
       justify-self: stretch !important;
       align-self: stretch !important;
       width: auto !important;
@@ -180,6 +185,6 @@
 <body>
   <div id="mirrorRoot"></div>
   <div class="mirror-wait" id="mirrorWait">Collegamento alle impostazioni…</div>
-  <script type="module" src="/control/js/mirror.js?v=81"></script>
+  <script type="module" src="/control/js/mirror.js?v=685"></script>
 </body>
 </html>

@@ -58,6 +58,7 @@ const AUDIO_BY_NAME = [
   { re: /^rtl\s*102\.?\s*5$/i, url: 'https://streamingv2.shoutcast.com/rtl-1025' },
   { re: /^radio\s*freccia$/i, url: 'https://dd782ed59e2a4e86aabf6fc508674b59.msvdn.net/live/S3160845/0tuSetc8UFkF/playlist_audio.m3u8' },
   { re: /^radio\s*zeta$/i, url: 'https://streamcdnb1-dd782ed59e2a4e86aabf6fc508674b59.msvdn.net/live/S9346184/XEx1LqlYbNic/playlist_audio.m3u8' },
+  { re: /^m\s*2\s*o(\s+radio)?$|^m2o$/i, url: 'https://4c4b867c89244861ac216426883d1ad0.msvdn.net/radiom2o/radiom2o/master_ma.m3u8' },
   { re: /^radio\s*marte$/i, url: 'https://stream1.xdevel.com/audio0s975753-313/stream/icecast.audio' },
   { re: /^fm\s*italia$/i, url: 'https://stream5.xdevel.com/audio1s975817-360/stream/icecast.audio' },
   { re: /^(rsc|r\.?\s*s\.?\s*c\.?)(\s*[-–]\s*)?(radio\s*)?studio\s*centrale$/i, url: 'https://stream.studiocentrale.it/radio/8020/radio.mp3' },
@@ -134,6 +135,7 @@ const SEED_MAINS = [
   { name: 'RTL 102.5', url: 'https://streamingv2.shoutcast.com/rtl-1025', bitrate: 256, codec: 'MP3', votes: 2e9 },
   { name: 'Radio Freccia', url: 'https://dd782ed59e2a4e86aabf6fc508674b59.msvdn.net/live/S3160845/0tuSetc8UFkF/playlist_audio.m3u8', bitrate: 192, codec: 'AAC', votes: 2e9 },
   { name: 'Radio Zeta', url: 'https://streamcdnb1-dd782ed59e2a4e86aabf6fc508674b59.msvdn.net/live/S9346184/XEx1LqlYbNic/playlist_audio.m3u8', bitrate: 192, codec: 'AAC', votes: 2e9 },
+  { name: 'm2o', url: 'https://4c4b867c89244861ac216426883d1ad0.msvdn.net/radiom2o/radiom2o/master_ma.m3u8', bitrate: 122, codec: 'AAC', votes: 2e9 },
   { name: 'Radio Marte', url: 'https://stream1.xdevel.com/audio0s975753-313/stream/icecast.audio', bitrate: 128, codec: 'MP3', votes: 2e9 },
   { name: 'FM Italia', url: 'https://stream5.xdevel.com/audio1s975817-360/stream/icecast.audio', bitrate: 128, codec: 'MP3', votes: 2e9 },
   { name: 'RSC - Radio Studio Centrale', url: 'https://stream.studiocentrale.it/radio/8020/radio.mp3', bitrate: 192, codec: 'MP3', votes: 2e9 },
@@ -514,6 +516,48 @@ async function resolveHlsMediaPlaylist(url, depth = 0) {
   return { url, text };
 }
 
+/* Segmenti .ts (es. m2o): estrai ADTS dai PES audio. Segmenti .aac: pass-through. */
+function aacFromHlsSegment(buf) {
+  if (!buf || !buf.length) return buf;
+  if (buf[0] !== 0x47 || buf.length < 188 || (buf.length % 188) !== 0) return buf;
+  let audioPid = -1;
+  const out = [];
+  for (let i = 0; i + 188 <= buf.length; i += 188) {
+    if (buf[i] !== 0x47) continue;
+    const pid = ((buf[i + 1] & 0x1f) << 8) | buf[i + 2];
+    const pusi = Boolean(buf[i + 1] & 0x40);
+    const afc = (buf[i + 3] >> 4) & 0x3;
+    let off = 4;
+    if (afc === 2 || afc === 3) {
+      const afl = buf[i + 4];
+      off = 5 + afl;
+    }
+    if (off >= 188) continue;
+    const payload = buf.subarray(i + off, i + 188);
+    if (!payload.length) continue;
+    if (pusi && payload.length >= 9 && payload[0] === 0 && payload[1] === 0 && payload[2] === 1) {
+      const sid = payload[3];
+      if (sid < 0xc0 || sid > 0xdf) continue;
+      audioPid = pid;
+      const hdr = payload[8];
+      const start = 9 + hdr;
+      if (start < payload.length) out.push(payload.subarray(start));
+      continue;
+    }
+    if (pid === audioPid) out.push(payload);
+  }
+  if (!out.length) return buf;
+  let total = 0;
+  for (const part of out) total += part.length;
+  const merged = new Uint8Array(total);
+  let at = 0;
+  for (const part of out) {
+    merged.set(part, at);
+    at += part.length;
+  }
+  return merged;
+}
+
 function proxyHlsAsAac(masterUrl) {
   let cancelled = false;
   const stream = new ReadableStream({
@@ -553,7 +597,8 @@ function proxyHlsAsAac(masterUrl) {
               redirect: 'follow'
             });
             if (!res.ok) continue;
-            const buf = new Uint8Array(await res.arrayBuffer());
+            const raw = new Uint8Array(await res.arrayBuffer());
+            const buf = aacFromHlsSegment(raw);
             if (buf.length) controller.enqueue(buf);
           }
           await new Promise((r) => setTimeout(r, batch.length ? 700 : 400));

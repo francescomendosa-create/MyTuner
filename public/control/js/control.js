@@ -358,7 +358,8 @@ function paintState(st) {
   paintDualLab(labStereo, st.stereo ? 'st' : 'mo');
   paintDualLab(labAuto, st.auto ? 'auto' : 'man');
   paintDualLab(labView, st.viewMode === 'video' ? 'tv' : 'radio');
-  paintSettingsMode(settingsOpen, { alarming });
+  /* Girato sulle impostazioni: il pannello resta anche se la radio lo ha nascosto per lo sfondo. */
+  paintSettingsMode(settingsBrowserOpen || settingsOpen, { alarming });
   if (typeof st.volume === 'number' && !volDrag && !volHoldDir) paintVolumeUI(st.volume);
   paintCastSheet(st);
   markActiveStation(st.station);
@@ -374,6 +375,27 @@ function escapeHtml(s) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+/* Stesse icone della lista Cast radio: cassa / TV / cartella elenco. */
+const CAST_SPEAKER_SVG = `<svg viewBox="0 0 64 64" focusable="false" aria-hidden="true">
+  <path d="M18 26h10l12-10v32L28 38H18z" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linejoin="round"/>
+  <path d="M44 24c3.2 3 3.2 13 0 16M50 18c6 6 6 22 0 28" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+</svg>`;
+const CAST_TV_SVG = `<svg viewBox="0 0 64 64" focusable="false" aria-hidden="true">
+  <rect x="8" y="12" width="48" height="32" rx="4" fill="none" stroke="currentColor" stroke-width="3.2"/>
+  <path d="M22 52h20M32 44v8" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/>
+</svg>`;
+const CAST_LIST_SVG = `<svg viewBox="0 0 64 64" focusable="false" aria-hidden="true">
+  <rect x="10" y="10" width="44" height="44" rx="6" fill="none" stroke="currentColor" stroke-width="3.2"/>
+  <path d="M20 24h24M20 32h24M20 40h16" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/>
+</svg>`;
+
+function castSheetIsTv(route) {
+  if (route?.folder || route?.more || route?.back) return false;
+  if (route?.tv) return true;
+  const blob = `${route?.name || ''} ${route?.description || ''}`.toLowerCase();
+  return /\btv\b/.test(blob) || /android\s*tv/i.test(blob) || /chromecast\s*built/i.test(blob) || /\bandroid\b/.test(blob);
 }
 
 function paintCastSheet(st) {
@@ -402,18 +424,22 @@ function paintCastSheet(st) {
     const sel = Boolean(r.selected) || i === Number(st.castFocus);
     const group = Boolean(r.group);
     const folder = Boolean(r.folder || r.more || r.back);
-    const sub = r.connecting
-      ? 'Connessione…'
-      : (r.selected
-        ? 'Selezionato'
-        : (folder
-          ? (r.description || (r.back ? 'Indietro' : 'Altre casse'))
-          : (group ? 'Gruppo' : (r.description || 'Chromecast'))));
+    const isTv = !folder && castSheetIsTv(r);
+    const name = String(r.name || 'Cast');
+    const label = isTv && /^android\b/i.test(name) ? 'Android TV' : name;
+    let sub = 'Chromecast';
+    if (folder) sub = String(r.description || (r.back ? 'Indietro' : 'Altre casse'));
+    else if (r.connecting) sub = 'Connessione…';
+    else if (r.selected) sub = 'Selezionato';
+    else if (isTv) sub = 'TV';
+    else if (group) sub = 'Gruppo';
+    else if (r.description) sub = String(r.description);
+    const ico = folder ? CAST_LIST_SVG : (isTv ? CAST_TV_SVG : CAST_SPEAKER_SVG);
     /* div (non button): su iOS i button bloccano lo scroll della lista */
-    return `<div class="cast-sheet-item${sel ? ' is-selected' : ''}${group ? ' is-group' : ''}${folder ? ' is-folder' : ''}" data-cast-id="${escapeHtml(r.id)}" role="option" aria-selected="${sel ? 'true' : 'false'}" tabindex="0">
-      <span class="cast-sheet-ico" aria-hidden="true"></span>
+    return `<div class="cast-sheet-item${sel ? ' is-selected' : ''}${group ? ' is-group' : ''}${folder ? ' is-folder' : ''}${isTv ? ' is-tv' : ''}" data-cast-id="${escapeHtml(r.id)}" role="option" aria-selected="${sel ? 'true' : 'false'}" tabindex="0">
+      <span class="cast-sheet-ico" aria-hidden="true">${ico}</span>
       <span class="cast-sheet-meta">
-        <span class="cast-sheet-name">${escapeHtml(r.name || 'Cast')}</span>
+        <span class="cast-sheet-name">${escapeHtml(label)}</span>
         <span class="cast-sheet-sub">${escapeHtml(sub)}</span>
       </span>
     </div>`;
@@ -1912,7 +1938,7 @@ function ensureSettingsMirrorFrame() {
   frame.className = 'settings-mirror-frame';
   frame.title = 'Impostazioni radio';
   frame.setAttribute('allow', '');
-  frame.src = '/control/mirror.html?v=84';
+  frame.src = '/control/mirror.html?v=685';
   settingsBrowser.appendChild(frame);
   settingsMirrorFrame = frame;
   return frame;

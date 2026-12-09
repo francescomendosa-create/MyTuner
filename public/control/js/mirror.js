@@ -117,7 +117,8 @@ function scrubBayChrome(el) {
 function render(d) {
   if (!d || typeof d.html !== 'string') return;
   const h = Number(d.size?.h) || 0;
-  if (h > 60 && h !== baseH) {
+  /* Misura fissata sulla grandezza della laccata: uno sfondo più piccolo non la rimpicciolisce. */
+  if (h > 60 && h > baseH + 1) {
     baseH = h;
     fitToPhone();
   }
