@@ -9996,6 +9996,23 @@ audio {
 .scene-video-canvas.is-ready {
   opacity: 1;
 }
+/* Natale: stesso loop come immagine animata (niente chrome del player). */
+.scene-video-anim {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  display: block;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 220ms ease;
+}
+.scene-video-anim.is-ready {
+  opacity: 1;
+}
 /* Copertina poster (Natale) finché la tela non ha il primo frame pulito. */
 .scene-video-cover {
   position: absolute;
@@ -10012,7 +10029,8 @@ audio {
 .scene-video-layer.has-safe-cover.is-live .scene-video-cover {
   opacity: 0;
 }
-.scene-video-layer.has-safe-cover:not(.is-live) .scene-video-canvas {
+.scene-video-layer.has-safe-cover:not(.is-live) .scene-video-canvas,
+.scene-video-layer.has-safe-cover:not(.is-live) .scene-video-anim {
   opacity: 0 !important;
   transition: none !important;
 }

@@ -1,6 +1,6 @@
-const APP_VERSION = 'v706';
+const APP_VERSION = 'v707';
 /* Allineata a android/app/build.gradle versionName (fallback se App.getInfo non risponde). */
-const APP_NATIVE_VERSION = '2.95';
+const APP_NATIVE_VERSION = '2.96';
 /* PROVA Classic 70/80: facciata gameplay live proiettata 3D sul cabinet (false = torna esatto a v446) */
 const CLASSIC_LIVE_FACE_3D = true;
 
@@ -11273,10 +11273,9 @@ const BG_THEMES = [
     name: 'Natale',
     thumb: '/img/bg/natale-ambiente-thumb.jpg',
     image: '/img/bg/natale-ambiente-poster.jpg',
-    videoBg: '/img/bg/natale-ambiente-loop.mp4',
-    /* Solo Natale: copertina poster + skip finché il WebView non ha un frame valido. */
+    /* Stesso loop del mp4, ma WebP: Android non ci disegna il player sopra. */
+    videoBg: '/img/bg/natale-ambiente.webp',
     videoSafeStart: true,
-    videoStartAt: 0.25,
     approach: true,
     approachVideo: 'in',
     videoRadio3d: true,
@@ -12575,11 +12574,13 @@ function layoutSceneNicheBox() {
 const sceneVideoBg = {
   active: false,
   src: '',
+  mode: '',
   root: null,
   video: null,
   canvas: null,
   ctx: null,
   decoderHost: null,
+  anim: null,
   cover: null,
   startAt: 0,
   safeStart: false,
@@ -12588,10 +12589,16 @@ const sceneVideoBg = {
   drawing: false
 };
 
+function isSceneAnimSrc(src) {
+  return /\.(webp|gif|apng)(\?|$)/i.test(String(src || ''));
+}
+
 function hideSceneVideoSurface() {
   const canvas = sceneVideoBg.canvas;
+  const anim = sceneVideoBg.anim;
   const root = sceneVideoBg.root;
   if (canvas) canvas.classList.remove('is-ready');
+  if (anim) anim.classList.remove('is-ready');
   if (root) root.classList.remove('is-live');
 }
 
@@ -12723,7 +12730,19 @@ function ensureSceneVideoDom() {
   cover.hidden = true;
   cover.setAttribute('aria-hidden', 'true');
 
+  const anim = document.createElement('img');
+  anim.className = 'scene-video-anim';
+  anim.alt = '';
+  anim.decoding = 'async';
+  anim.setAttribute('aria-hidden', 'true');
+  anim.addEventListener('load', () => {
+    if (!sceneVideoBg.active || sceneVideoBg.mode !== 'anim') return;
+    anim.classList.add('is-ready');
+    sceneVideoBg.root?.classList.add('is-live');
+  });
+
   video.addEventListener('playing', () => {
+    if (sceneVideoBg.mode !== 'video') return;
     startSceneVideoDraw();
   });
   video.addEventListener('pause', () => {
@@ -12739,6 +12758,7 @@ function ensureSceneVideoDom() {
 
   decoderHost.appendChild(video);
   root.appendChild(canvas);
+  root.appendChild(anim);
   root.appendChild(cover);
   document.body.appendChild(decoderHost);
   if (radio?.parentNode) radio.parentNode.insertBefore(root, radio);
@@ -12749,6 +12769,7 @@ function ensureSceneVideoDom() {
   sceneVideoBg.canvas = canvas;
   sceneVideoBg.ctx = canvas.getContext('2d', { alpha: false });
   sceneVideoBg.decoderHost = decoderHost;
+  sceneVideoBg.anim = anim;
   sceneVideoBg.cover = cover;
   return root;
 }
@@ -12757,6 +12778,7 @@ function startSceneVideoBg(theme) {
   if (!theme?.videoBg) return;
   const root = ensureSceneVideoDom();
   const video = sceneVideoBg.video;
+  const anim = sceneVideoBg.anim;
   sceneVideoBg.active = true;
   sceneVideoBg.startAt = Math.max(0, Number(theme.videoStartAt) || 0);
   sceneVideoBg.revealGen += 1;
@@ -12766,15 +12788,48 @@ function startSceneVideoBg(theme) {
   } else {
     root.style.backgroundImage = '';
   }
+  root.classList.add('is-on');
+  const nextSrc = `${theme.videoBg}?v=${APP_VERSION}`;
+  const useAnim = isSceneAnimSrc(theme.videoBg);
+  sceneVideoBg.mode = useAnim ? 'anim' : 'video';
+
+  if (useAnim) {
+    stopSceneVideoDraw();
+    if (video) {
+      try { video.pause(); } catch (e) { /* ignore */ }
+      try {
+        video.removeAttribute('src');
+        video.load();
+      } catch (e) { /* ignore */ }
+    }
+    if (sceneVideoBg.canvas) sceneVideoBg.canvas.classList.remove('is-ready');
+    if (!anim) return;
+    const show = () => {
+      if (!sceneVideoBg.active || sceneVideoBg.mode !== 'anim') return;
+      anim.classList.add('is-ready');
+      root.classList.add('is-live');
+    };
+    if (sceneVideoBg.src !== nextSrc) {
+      sceneVideoBg.src = nextSrc;
+      hideSceneVideoSurface();
+      anim.src = nextSrc;
+    } else if (anim.complete && anim.naturalWidth) {
+      show();
+    }
+    return;
+  }
+
+  if (anim) {
+    anim.classList.remove('is-ready');
+    try { anim.removeAttribute('src'); } catch (e) { /* ignore */ }
+  }
   try { video.removeAttribute('poster'); } catch (e) { /* ignore */ }
   try { video.removeAttribute('controls'); } catch (e) { /* ignore */ }
   video.controls = false;
-  root.classList.add('is-on');
   video.muted = true;
   video.defaultMuted = true;
   video.loop = true;
   video.playbackRate = 1;
-  const nextSrc = `${theme.videoBg}?v=${APP_VERSION}`;
   if (sceneVideoBg.src !== nextSrc) {
     sceneVideoBg.src = nextSrc;
     hideSceneVideoSurface();
@@ -12782,6 +12837,7 @@ function startSceneVideoBg(theme) {
     try { video.load(); } catch (e) { /* ignore */ }
   }
   const kick = () => {
+    if (sceneVideoBg.mode !== 'video') return;
     const skip = sceneVideoBg.startAt;
     if (skip > 0) {
       try {
@@ -12801,6 +12857,7 @@ function stopSceneVideoBg() {
   sceneVideoBg.active = false;
   sceneVideoBg.startAt = 0;
   sceneVideoBg.safeStart = false;
+  sceneVideoBg.mode = '';
   sceneVideoBg.revealGen += 1;
   stopSceneVideoDraw();
   if (sceneVideoBg.root) {
@@ -13762,7 +13819,10 @@ window.addEventListener('click', (event) => {
 }, { capture: true });
 
 function pauseSceneVideoBg() {
-  if (!sceneVideoBg.active || !sceneVideoBg.video) return;
+  if (!sceneVideoBg.active) return;
+  /* Natale WebP: niente <video>, il loop resta visibile senza player. */
+  if (sceneVideoBg.mode === 'anim') return;
+  if (!sceneVideoBg.video) return;
   sceneVideoBg.revealGen += 1;
   stopSceneVideoDraw();
   hideSceneVideoSurface();
@@ -13774,7 +13834,9 @@ function balloOutRadioPaused() {
 }
 
 function resumeSceneVideoBg() {
-  if (!sceneVideoBg.active || !sceneVideoBg.video) return;
+  if (!sceneVideoBg.active) return;
+  if (sceneVideoBg.mode === 'anim') return;
+  if (!sceneVideoBg.video) return;
   if (document.visibilityState === 'hidden') return;
   if (balloOutRadioPaused()) return;
   sceneVideoBg.video.muted = true;
