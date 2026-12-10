@@ -1,6 +1,6 @@
-const APP_VERSION = 'v705';
+const APP_VERSION = 'v706';
 /* Allineata a android/app/build.gradle versionName (fallback se App.getInfo non risponde). */
-const APP_NATIVE_VERSION = '2.94';
+const APP_NATIVE_VERSION = '2.95';
 /* PROVA Classic 70/80: facciata gameplay live proiettata 3D sul cabinet (false = torna esatto a v446) */
 const CLASSIC_LIVE_FACE_3D = true;
 
@@ -12570,25 +12570,99 @@ function layoutSceneNicheBox() {
   });
 }
 
-/* ——— Ambiente video in loop (es. Ballo salotto): muto, zero impatto su Web Audio ——— */
+/* ——— Ambiente video in loop: decoder <video> fuori schermo, tela visibile.
+   Android WebView disegna play/errore sul rettangolo del <video>; il CSS non lo copre. ——— */
 const sceneVideoBg = {
   active: false,
   src: '',
   root: null,
   video: null,
+  canvas: null,
+  ctx: null,
+  decoderHost: null,
   cover: null,
   startAt: 0,
   safeStart: false,
   revealGen: 0,
-  revealPending: false
+  drawRaf: 0,
+  drawing: false
 };
 
 function hideSceneVideoSurface() {
-  const video = sceneVideoBg.video;
+  const canvas = sceneVideoBg.canvas;
   const root = sceneVideoBg.root;
-  sceneVideoBg.revealPending = false;
-  if (video) video.classList.remove('is-ready');
+  if (canvas) canvas.classList.remove('is-ready');
   if (root) root.classList.remove('is-live');
+}
+
+function stopSceneVideoDraw() {
+  sceneVideoBg.drawing = false;
+  if (sceneVideoBg.drawRaf) {
+    try { cancelAnimationFrame(sceneVideoBg.drawRaf); } catch (e) { /* ignore */ }
+    sceneVideoBg.drawRaf = 0;
+  }
+}
+
+function sizeSceneVideoCanvas() {
+  const canvas = sceneVideoBg.canvas;
+  const root = sceneVideoBg.root;
+  if (!canvas || !root) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.max(2, Math.round((root.clientWidth || window.innerWidth || 2) * dpr));
+  const h = Math.max(2, Math.round((root.clientHeight || window.innerHeight || 2) * dpr));
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+  }
+}
+
+function drawSceneVideoFrame() {
+  const video = sceneVideoBg.video;
+  const canvas = sceneVideoBg.canvas;
+  const ctx = sceneVideoBg.ctx;
+  const root = sceneVideoBg.root;
+  if (!sceneVideoBg.active || !video || !canvas || !ctx || !root) return false;
+  if (video.paused || video.ended || video.readyState < 2) return false;
+  const vw = video.videoWidth;
+  const vh = video.videoHeight;
+  if (!vw || !vh) return false;
+  const skip = Number(sceneVideoBg.startAt) || 0;
+  if (skip > 0 && video.currentTime + 0.04 < skip) {
+    try { video.currentTime = skip; } catch (e) { /* ignore */ }
+    return false;
+  }
+  sizeSceneVideoCanvas();
+  const cw = canvas.width;
+  const ch = canvas.height;
+  const scale = Math.max(cw / vw, ch / vh);
+  const dw = vw * scale;
+  const dh = vh * scale;
+  ctx.drawImage(video, (cw - dw) / 2, (ch - dh) / 2, dw, dh);
+  if (!canvas.classList.contains('is-ready')) canvas.classList.add('is-ready');
+  root.classList.add('is-live');
+  return true;
+}
+
+function pumpSceneVideoCanvas() {
+  if (!sceneVideoBg.active || !sceneVideoBg.drawing) {
+    sceneVideoBg.drawRaf = 0;
+    return;
+  }
+  drawSceneVideoFrame();
+  const video = sceneVideoBg.video;
+  if (video && typeof video.requestVideoFrameCallback === 'function') {
+    try {
+      video.requestVideoFrameCallback(() => pumpSceneVideoCanvas());
+      return;
+    } catch (e) { /* RAF sotto */ }
+  }
+  sceneVideoBg.drawRaf = requestAnimationFrame(pumpSceneVideoCanvas);
+}
+
+function startSceneVideoDraw() {
+  if (sceneVideoBg.drawing) return;
+  sceneVideoBg.drawing = true;
+  pumpSceneVideoCanvas();
 }
 
 function armSceneVideoCover(theme) {
@@ -12608,67 +12682,16 @@ function armSceneVideoCover(theme) {
   hideSceneVideoSurface();
 }
 
-function revealSceneVideoIfPlaying() {
-  const video = sceneVideoBg.video;
-  const root = sceneVideoBg.root;
-  if (!video || !root || !sceneVideoBg.active) return;
-  if (video.paused || video.ended || video.readyState < 2) {
-    hideSceneVideoSurface();
-    return;
-  }
-  const skip = Number(sceneVideoBg.startAt) || 0;
-  if (skip > 0 && video.currentTime + 0.02 < skip) {
-    hideSceneVideoSurface();
-    try { video.currentTime = skip; } catch (e) { /* ignore */ }
-    return;
-  }
-
-  const showNow = () => {
-    if (!sceneVideoBg.active || video.paused || video.ended) return;
-    if (skip > 0 && video.currentTime + 0.02 < skip) return;
-    sceneVideoBg.revealPending = false;
-    video.classList.add('is-ready');
-    if (sceneVideoBg.safeStart) root.classList.add('is-live');
-  };
-
-  /* Natale: aspetta un frame decodificato reale prima di togliere la copertina. */
-  if (sceneVideoBg.safeStart) {
-    if (root.classList.contains('is-live') && video.classList.contains('is-ready')) return;
-    if (sceneVideoBg.revealPending) return;
-    sceneVideoBg.revealPending = true;
-    const gen = sceneVideoBg.revealGen;
-    const afterFrame = () => {
-      if (gen !== sceneVideoBg.revealGen || !sceneVideoBg.active) {
-        sceneVideoBg.revealPending = false;
-        return;
-      }
-      window.setTimeout(() => {
-        if (gen !== sceneVideoBg.revealGen) {
-          sceneVideoBg.revealPending = false;
-          return;
-        }
-        showNow();
-      }, 280);
-    };
-    if (typeof video.requestVideoFrameCallback === 'function') {
-      try {
-        video.requestVideoFrameCallback(() => afterFrame());
-        return;
-      } catch (e) { /* fallback sotto */ }
-    }
-    window.setTimeout(afterFrame, 320);
-    return;
-  }
-
-  showNow();
-}
-
 function ensureSceneVideoDom() {
   if (sceneVideoBg.root?.isConnected) return sceneVideoBg.root;
   const root = document.createElement('div');
   root.id = 'sceneVideoLayer';
   root.className = 'scene-video-layer';
   root.setAttribute('aria-hidden', 'true');
+
+  const decoderHost = document.createElement('div');
+  decoderHost.className = 'scene-video-decoder';
+  decoderHost.setAttribute('aria-hidden', 'true');
 
   const video = document.createElement('video');
   video.className = 'scene-video-el';
@@ -12680,40 +12703,52 @@ function ensureSceneVideoDom() {
   video.controls = false;
   video.preload = 'auto';
   video.disablePictureInPicture = true;
+  try { video.disableRemotePlayback = true; } catch (e) { /* ignore */ }
   video.setAttribute('autoplay', '');
   video.setAttribute('loop', '');
   video.setAttribute('muted', '');
   video.setAttribute('playsinline', '');
   video.setAttribute('webkit-playsinline', '');
-  video.setAttribute('controlslist', 'nodownload nofullscreen noremoteplayback');
+  video.setAttribute('controlslist', 'nodownload nofullscreen noremoteplayback noplaybackrate');
+  video.setAttribute('disablepictureinpicture', '');
+  video.setAttribute('disableremoteplayback', '');
   video.removeAttribute('controls');
+
+  const canvas = document.createElement('canvas');
+  canvas.className = 'scene-video-canvas';
+  canvas.setAttribute('aria-hidden', 'true');
 
   const cover = document.createElement('div');
   cover.className = 'scene-video-cover';
   cover.hidden = true;
   cover.setAttribute('aria-hidden', 'true');
 
-  /* Solo quando sta davvero riproducendo oltre l’eventuale skip iniziale:
-     in pausa Android WebView disegna il bottone play sopra il frame. */
-  video.addEventListener('playing', revealSceneVideoIfPlaying);
-  video.addEventListener('timeupdate', revealSceneVideoIfPlaying);
-  video.addEventListener('seeked', revealSceneVideoIfPlaying);
+  video.addEventListener('playing', () => {
+    startSceneVideoDraw();
+  });
   video.addEventListener('pause', () => {
     sceneVideoBg.revealGen += 1;
+    stopSceneVideoDraw();
     hideSceneVideoSurface();
   });
   video.addEventListener('error', () => {
     sceneVideoBg.revealGen += 1;
+    stopSceneVideoDraw();
     hideSceneVideoSurface();
   });
 
-  root.appendChild(video);
+  decoderHost.appendChild(video);
+  root.appendChild(canvas);
   root.appendChild(cover);
+  document.body.appendChild(decoderHost);
   if (radio?.parentNode) radio.parentNode.insertBefore(root, radio);
   else document.body.appendChild(root);
 
   sceneVideoBg.root = root;
   sceneVideoBg.video = video;
+  sceneVideoBg.canvas = canvas;
+  sceneVideoBg.ctx = canvas.getContext('2d', { alpha: false });
+  sceneVideoBg.decoderHost = decoderHost;
   sceneVideoBg.cover = cover;
   return root;
 }
@@ -12726,7 +12761,6 @@ function startSceneVideoBg(theme) {
   sceneVideoBg.startAt = Math.max(0, Number(theme.videoStartAt) || 0);
   sceneVideoBg.revealGen += 1;
   armSceneVideoCover(theme);
-  /* Poster sul layer CSS + copertina Natale: sul <video> Android mostra icona errore/play. */
   if (theme.image) {
     root.style.backgroundImage = `url("${theme.image}")`;
   } else {
@@ -12757,6 +12791,7 @@ function startSceneVideoBg(theme) {
     if (document.visibilityState === 'hidden') return;
     const p = video.play();
     if (p) p.catch(() => { hideSceneVideoSurface(); });
+    else startSceneVideoDraw();
   };
   if (video.readyState >= 1) kick();
   else video.addEventListener('loadedmetadata', kick, { once: true });
@@ -12767,6 +12802,7 @@ function stopSceneVideoBg() {
   sceneVideoBg.startAt = 0;
   sceneVideoBg.safeStart = false;
   sceneVideoBg.revealGen += 1;
+  stopSceneVideoDraw();
   if (sceneVideoBg.root) {
     sceneVideoBg.root.classList.remove('is-on', 'is-live', 'has-safe-cover');
     sceneVideoBg.root.style.transform = '';
@@ -12776,8 +12812,8 @@ function stopSceneVideoBg() {
     sceneVideoBg.cover.hidden = true;
     sceneVideoBg.cover.style.backgroundImage = '';
   }
+  hideSceneVideoSurface();
   if (sceneVideoBg.video) {
-    sceneVideoBg.video.classList.remove('is-ready');
     try { sceneVideoBg.video.pause(); } catch (e) { /* ignore */ }
   }
 }
@@ -13727,8 +13763,8 @@ window.addEventListener('click', (event) => {
 
 function pauseSceneVideoBg() {
   if (!sceneVideoBg.active || !sceneVideoBg.video) return;
-  /* In pausa il WebView disegna il bottone play: torna al poster/copertina. */
   sceneVideoBg.revealGen += 1;
+  stopSceneVideoDraw();
   hideSceneVideoSurface();
   try { sceneVideoBg.video.pause(); } catch (e) { /* ignore */ }
 }
@@ -13744,7 +13780,10 @@ function resumeSceneVideoBg() {
   sceneVideoBg.video.muted = true;
   if (sceneVideoBg.video.paused) {
     const p = sceneVideoBg.video.play();
-    if (p) p.catch(() => {});
+    if (p) p.catch(() => { hideSceneVideoSurface(); });
+    else startSceneVideoDraw();
+  } else {
+    startSceneVideoDraw();
   }
 }
 

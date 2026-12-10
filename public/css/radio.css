@@ -9951,22 +9951,26 @@ audio {
   box-shadow: none !important;
   filter: drop-shadow(0 4px 8px rgba(18, 9, 2, 0.48)) !important;
 }
-.scene-video-el {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center;
-  display: block;
+/* Decoder fuori viewport: il player nativo Android si aggancia a QUESTO rettangolo. */
+.scene-video-decoder {
+  position: fixed;
+  left: -240px;
+  top: 0;
+  width: 48px;
+  height: 28px;
+  overflow: hidden;
+  opacity: 0.02;
   pointer-events: none;
-  opacity: 0;
-  visibility: hidden;
-  transition: opacity 220ms ease;
+  z-index: -1;
+}
+.scene-video-el {
+  display: block;
+  width: 48px;
+  height: 28px;
+  object-fit: fill;
+  pointer-events: none;
   -webkit-appearance: none;
 }
-/* Niente overlay play/controlli nativi (Android WebView li disegna in pausa). */
 .scene-video-el::-webkit-media-controls,
 .scene-video-el::-webkit-media-controls-enclosure,
 .scene-video-el::-webkit-media-controls-panel,
@@ -9975,15 +9979,24 @@ audio {
   display: none !important;
   -webkit-appearance: none !important;
   opacity: 0 !important;
-  width: 0 !important;
-  height: 0 !important;
   pointer-events: none !important;
 }
-.scene-video-el.is-ready {
-  opacity: 1;
-  visibility: visible;
+/* Superficie visibile: fotogrammi copiati, senza chrome del player. */
+.scene-video-canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 220ms ease;
 }
-/* Copertina poster sopra il <video> (solo Natale / videoSafeStart). */
+.scene-video-canvas.is-ready {
+  opacity: 1;
+}
+/* Copertina poster (Natale) finché la tela non ha il primo frame pulito. */
 .scene-video-cover {
   position: absolute;
   inset: 0;
@@ -9999,20 +10012,9 @@ audio {
 .scene-video-layer.has-safe-cover.is-live .scene-video-cover {
   opacity: 0;
 }
-/* Finché non è live il <video> resta invisibile: su Android i controlli nativi
-   possono disegnarsi sopra il DOM anche con opacity 0 “soft”. */
-.scene-video-layer.has-safe-cover:not(.is-live) .scene-video-el {
+.scene-video-layer.has-safe-cover:not(.is-live) .scene-video-canvas {
   opacity: 0 !important;
-  visibility: hidden;
   transition: none !important;
-}
-.scene-video-layer.has-safe-cover.is-live .scene-video-el.is-ready {
-  opacity: 1;
-  visibility: visible;
-  transition: opacity 220ms ease;
-}
-.scene-video-layer.has-safe-cover:not(.is-live) .scene-video-el.is-ready {
-  transition: none;
 }
 .radio.has-video-bg {
   background: transparent !important;

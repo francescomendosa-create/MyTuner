@@ -1,5 +1,5 @@
 /* MyTuner — PWA + guardian standby (presenza Connect di backup, non sostituisce la pagina) */
-const CACHE = 'mytuner-fs-v705';
+const CACHE = 'mytuner-fs-v706';
 const ASSETS = [
   '/',
   '/index.html',

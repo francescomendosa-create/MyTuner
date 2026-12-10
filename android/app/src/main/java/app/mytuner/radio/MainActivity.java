@@ -46,12 +46,21 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(HapticPlugin.class);
         super.onCreate(savedInstanceState);
         installCameraPermissionBridge();
+        configureBackgroundVideoWebView();
         bindImmersiveListener();
         applyImmersiveFullscreen();
         try {
             com.google.android.gms.cast.framework.CastContext.getSharedInstance(this);
         } catch (Exception ignored) { }
         handleRemoteIntent(getIntent());
+    }
+
+    private void configureBackgroundVideoWebView() {
+        try {
+            WebView web = getBridge() != null ? getBridge().getWebView() : null;
+            if (web == null) return;
+            web.getSettings().setMediaPlaybackRequiresUserGesture(false);
+        } catch (Exception ignored) { }
     }
 
     private void installCameraPermissionBridge() {
