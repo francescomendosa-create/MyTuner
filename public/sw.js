@@ -1,5 +1,5 @@
 /* MyTuner — PWA + guardian standby (presenza Connect di backup, non sostituisce la pagina) */
-const CACHE = 'mytuner-fs-v707';
+const CACHE = 'mytuner-fs-v725';
 const ASSETS = [
   '/',
   '/index.html',
@@ -74,7 +74,6 @@ const ASSETS = [
   '/img/bg/ballo-salotto-poster.jpg',
   '/img/bg/natale-ambiente-thumb.jpg',
   '/img/bg/natale-ambiente-poster.jpg',
-  '/img/bg/natale-ambiente.webp',
   '/img/bg/banco-falegname-vuoto.jpg'
   /* radio.glb (~15MB): NON in precache — satura la rete allo start e ritarda lo sfondo */
 ];

@@ -9622,6 +9622,30 @@ audio {
 .scene-approach.scene-approach-3d.is-video-plate.is-run {
   opacity: 1;
 }
+/* Classic in verticale: radio stereo CSS, il corpo 3D orizzontale non resta sotto. */
+.scene-approach.scene-approach-3d.is-video-plate.is-portrait-hold,
+.scene-approach.scene-approach-3d.is-video-plate.is-portrait-hold.is-run {
+  opacity: 0 !important;
+}
+/* Classic 70/80 sul video, telefono in verticale: stereo fermo a tutto schermo. */
+.radio.is-portrait-stereo > .chassis,
+.radio.is-portrait-stereo.is-scene-niche > .chassis,
+.radio.is-portrait-stereo.is-scene-niche.has-scene-bg > .chassis,
+.radio.is-portrait-stereo.is-live-3d-face > .chassis {
+  position: fixed !important;
+  left: 50% !important;
+  top: 50% !important;
+  right: auto !important;
+  bottom: auto !important;
+  width: min(96vw, calc(94dvh * 0.62)) !important;
+  height: min(94dvh, calc(96vw / 0.62)) !important;
+  max-width: none !important;
+  max-height: none !important;
+  margin: 0 !important;
+  transform: translate(-50%, -50%) !important;
+  opacity: 1 !important;
+  z-index: 140 !important;
+}
 .scene-approach.scene-approach-3d.is-video-plate .scene-approach-3d-host,
 .scene-approach.scene-approach-3d.is-video-plate canvas {
   pointer-events: none;
@@ -9951,88 +9975,34 @@ audio {
   box-shadow: none !important;
   filter: drop-shadow(0 4px 8px rgba(18, 9, 2, 0.48)) !important;
 }
-/* Decoder fuori viewport: il player nativo Android si aggancia a QUESTO rettangolo. */
-.scene-video-decoder {
+/* Il <video> resta fuori schermo: a pieno schermo WebView/Chrome ci disegnano
+   sopra, per un attimo, lo schermo col play prima del primo fotogramma. */
+.scene-video-decode {
   position: fixed;
-  left: -240px;
+  left: -720px;
   top: 0;
-  width: 48px;
-  height: 28px;
+  width: 320px;
+  height: 180px;
   overflow: hidden;
-  opacity: 0.02;
   pointer-events: none;
-  z-index: -1;
+  z-index: 0;
 }
 .scene-video-el {
   display: block;
-  width: 48px;
-  height: 28px;
-  object-fit: fill;
+  width: 320px;
+  height: 180px;
   pointer-events: none;
-  -webkit-appearance: none;
 }
-.scene-video-el::-webkit-media-controls,
-.scene-video-el::-webkit-media-controls-enclosure,
-.scene-video-el::-webkit-media-controls-panel,
-.scene-video-el::-webkit-media-controls-start-playback-button,
-.scene-video-el::-webkit-media-controls-overlay-play-button {
-  display: none !important;
-  -webkit-appearance: none !important;
-  opacity: 0 !important;
-  pointer-events: none !important;
-}
-/* Superficie visibile: fotogrammi copiati, senza chrome del player. */
 .scene-video-canvas {
   position: absolute;
   inset: 0;
-  z-index: 1;
   width: 100%;
   height: 100%;
-  display: block;
-  pointer-events: none;
   opacity: 0;
-  transition: opacity 220ms ease;
+  pointer-events: none;
 }
 .scene-video-canvas.is-ready {
   opacity: 1;
-}
-/* Natale: stesso loop come immagine animata (niente chrome del player). */
-.scene-video-anim {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center;
-  display: block;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 220ms ease;
-}
-.scene-video-anim.is-ready {
-  opacity: 1;
-}
-/* Copertina poster (Natale) finché la tela non ha il primo frame pulito. */
-.scene-video-cover {
-  position: absolute;
-  inset: 0;
-  z-index: 3;
-  pointer-events: none;
-  background-position: center;
-  background-size: cover;
-  background-repeat: no-repeat;
-  background-color: #14100b;
-  opacity: 1;
-  transition: opacity 280ms ease;
-}
-.scene-video-layer.has-safe-cover.is-live .scene-video-cover {
-  opacity: 0;
-}
-.scene-video-layer.has-safe-cover:not(.is-live) .scene-video-canvas,
-.scene-video-layer.has-safe-cover:not(.is-live) .scene-video-anim {
-  opacity: 0 !important;
-  transition: none !important;
 }
 .radio.has-video-bg {
   background: transparent !important;

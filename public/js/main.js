@@ -1,6 +1,6 @@
-const APP_VERSION = 'v707';
+const APP_VERSION = 'v725';
 /* Allineata a android/app/build.gradle versionName (fallback se App.getInfo non risponde). */
-const APP_NATIVE_VERSION = '2.96';
+const APP_NATIVE_VERSION = '3.14';
 /* PROVA Classic 70/80: facciata gameplay live proiettata 3D sul cabinet (false = torna esatto a v446) */
 const CLASSIC_LIVE_FACE_3D = true;
 
@@ -1103,7 +1103,7 @@ function registerServiceWorker() {
   try {
     if (window.Capacitor?.isNativePlatform?.()) return;
   } catch (e) { /* ignore */ }
-  navigator.serviceWorker.register('/sw.js?v=200', { scope: '/' }).catch(() => {});
+  navigator.serviceWorker.register(`/sw.js?v=${APP_VERSION}`, { scope: '/' }).catch(() => {});
 }
 
 const castUi = {
@@ -8250,15 +8250,22 @@ function placeTuneBridge(scopeEl = null) {
   const fm = lblB.getBoundingClientRect();
   const well = bandBtn.closest('.key-well') || bandBtn;
   const wellBox = well.getBoundingClientRect();
+  /* Lo scaffale scala la radio con transform: i rettangoli visivi sono piccoli,
+     ma left/width sono nello spazio del layout. Senza questa correzione la linea
+     risulta corta e viene spenta finché la radio non è vicina. */
+  const scaleX = controls.offsetWidth > 0 ? box.width / controls.offsetWidth : 1;
+  const scaleY = controls.offsetHeight > 0 ? box.height / controls.offsetHeight : 1;
+  const sx = scaleX > 0.05 ? scaleX : 1;
+  const sy = scaleY > 0.05 ? scaleY : 1;
 
-  const startX = tune.right - box.left + 5;
+  const startX = (tune.right - box.left) / sx + 5;
   /* iOS stretto: fino a poco prima del tasto; altrimenti fino alla scritta FM */
-  let endX = fm.left - box.left - 2;
+  let endX = (fm.left - box.left) / sx - 2;
   if (isIOS) {
-    endX = Math.min(endX, wellBox.left - box.left - 8);
+    endX = Math.min(endX, (wellBox.left - box.left) / sx - 8);
   }
   /* stessa altezza delle due scritte TUNING / FM */
-  const y = ((tune.top + tune.bottom) / 2 + (fm.top + fm.bottom) / 2) / 2 - box.top;
+  const y = (((tune.top + tune.bottom) / 2 + (fm.top + fm.bottom) / 2) / 2 - box.top) / sy;
 
   const width = endX - startX;
   if (width < 12) {
@@ -11228,6 +11235,8 @@ const BG_THEMES = [
     approachVideo: 'out',
     videoRestPose: 'near',
     videoRadio3d: true,
+    /* Da lontano si intravede il tetto della radio; in avvicinamento torna frontale. */
+    videoPlateTilt: 0.11,
     approachModel: '/img/bg/soggiorno-radio-3d/vintage60-hq.glb',
     approachModelFull: '/img/bg/soggiorno-radio-3d/vintage60-hq.glb',
     approachModelClassic: '/img/bg/soggiorno-radio-3d/classic7080-hq.glb',
@@ -11273,9 +11282,7 @@ const BG_THEMES = [
     name: 'Natale',
     thumb: '/img/bg/natale-ambiente-thumb.jpg',
     image: '/img/bg/natale-ambiente-poster.jpg',
-    /* Stesso loop del mp4, ma WebP: Android non ci disegna il player sopra. */
-    videoBg: '/img/bg/natale-ambiente.webp',
-    videoSafeStart: true,
+    videoBg: '/img/bg/natale-ambiente.mp4',
     approach: true,
     approachVideo: 'in',
     videoRadio3d: true,
@@ -11497,6 +11504,19 @@ function computeQuadMatrix3d(w, h, tl, tr, bl, br) {
   return `matrix3d(${vals.join(',')})`;
 }
 
+function skinFaceAspect() {
+  if (radioSkinId === 'vintage50') return 978 / 508;
+  if (radioSkinId === 'mini50') return 1024 / 738;
+  return 2.05;
+}
+
+function faceSizeMatchesSkin(w, h) {
+  if (!(w >= 260 && h >= 120)) return false;
+  const aspect = w / h;
+  const want = skinFaceAspect();
+  return aspect > want * 0.75 && aspect < want * 1.28;
+}
+
 function classicVideoNaturalFaceSize() {
   if (!chassis) return null;
   const prevTf = chassis.style.transform;
@@ -11531,9 +11551,9 @@ function measureClassicLive3dRef() {
     const natural = classicVideoNaturalFaceSize();
     if (natural) return natural;
   }
-  if (!classicLive3dActive) {
+  if (!classicLive3dActive && !radio?.classList.contains('is-portrait-stereo')) {
     const r = chassis.getBoundingClientRect();
-    if (r.width >= 260 && r.height >= 120) {
+    if (faceSizeMatchesSkin(r.width, r.height)) {
       return { w: Math.round(r.width), h: Math.round(r.height) };
     }
   }
@@ -11559,11 +11579,31 @@ function measureClassicLive3dRef() {
   return { w: Math.max(320, w), h: Math.max(156, h) };
 }
 
-window.addEventListener('resize', () => {
-  if (classicLive3dActive) {
-    classicLive3dRef = null;
-  }
-});
+function viewportChangeMatters(prevW, prevH, w, h) {
+  if (!(prevW > 0) || !(prevH > 0)) return true;
+  const wasPort = prevH > prevW;
+  const nowPort = h > w;
+  if (wasPort !== nowPort) return true;
+  if (Math.abs(w - prevW) > 48) return true;
+  if (Math.abs(h - prevH) > 96) return true;
+  return false;
+}
+
+/* Safari muove la barra e cambia innerHeight di pochi pixel: non è un nuovo layout. */
+{
+  let faceVw = window.innerWidth;
+  let faceVh = window.innerHeight;
+  window.addEventListener('resize', () => {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    if (!viewportChangeMatters(faceVw, faceVh, w, h)) return;
+    const flipped = (faceVh > faceVw) !== (h > w);
+    faceVw = w;
+    faceVh = h;
+    if (flipped) return;
+    if (classicLive3dActive) classicLive3dRef = null;
+  }, { passive: true });
+}
 
 function liveQuadIsSane(quad) {
   const pts = [quad.tl, quad.tr, quad.bl, quad.br];
@@ -11583,13 +11623,68 @@ function liveQuadIsSane(quad) {
   return area > 400 && area < vw * vh * 1.6;
 }
 
+/* Classic 70/80 sul video.
+   Verticale: solo lo stereo CSS a tutto schermo. L'animazione del video non si tocca.
+   Orizzontale: si toglie lo stereo e la faccia si riaggancia all'animazione dov'è. */
+let classicPortraitStereoOn = false;
+
+function classicLayoutIsPortrait() {
+  const w = window.innerWidth || 0;
+  const h = window.innerHeight || 0;
+  if (w > 0 && h > 0) return h > w + 24;
+  return window.matchMedia('(orientation: portrait)').matches;
+}
+
+function classicVideoPortraitHold() {
+  return radioSkinId === ''
+    && Boolean(videoCamLoop.active && videoCamLoop.theme?.videoRadio3d)
+    && classicLayoutIsPortrait();
+}
+
+function showClassicStereoFullscreen() {
+  if (!radio) return;
+  classicPortraitStereoOn = true;
+  radio.classList.add('is-portrait-stereo');
+  document.querySelector('.scene-approach.scene-approach-3d.is-video-plate')?.classList.add('is-portrait-hold');
+  if (chassis) {
+    chassis.style.removeProperty('width');
+    chassis.style.removeProperty('height');
+  }
+}
+
+function releaseClassicPortraitStereo() {
+  const plate = document.querySelector('.scene-approach.scene-approach-3d.is-portrait-hold');
+  const had = classicPortraitStereoOn
+    || Boolean(radio?.classList.contains('is-portrait-stereo'))
+    || Boolean(plate);
+  if (!had) return false;
+  classicPortraitStereoOn = false;
+  radio?.classList.remove('is-portrait-stereo');
+  plate?.classList.remove('is-portrait-hold');
+  return true;
+}
+
+function syncClassicVideoOrientation() {
+  if (!videoCamLoop.active || !videoCamLoop.theme?.videoRadio3d) return;
+  if (classicVideoPortraitHold()) {
+    showClassicStereoFullscreen();
+    return;
+  }
+  releaseClassicPortraitStereo();
+}
+
 function applyClassicLive3dQuad(quad) {
   if (!CLASSIC_LIVE_FACE_3D || !radio || !chassis || !quad) return;
+  const cover = classicVideoPortraitHold();
+  if (cover) showClassicStereoFullscreen();
   if (!liveQuadIsSane(quad)) return;
   if (radioSkinId !== '' && radioSkinId !== 'vintage50' && radioSkinId !== 'mini50') return;
   classicLive3dLastQuad = quad;
   if (classicLive3dSuspendedForZoom) return;
-  if (!classicLive3dRef) classicLive3dRef = measureClassicLive3dRef();
+  if (!classicLive3dRef) {
+    if (cover) return;
+    classicLive3dRef = measureClassicLive3dRef();
+  }
   if (!classicLive3dRef) return;
   const { w, h } = classicLive3dRef;
   /* Calcola la matrix PRIMA di mettere is-live-3d-face (altrimenti un frame a left:0 top:0). */
@@ -11601,12 +11696,12 @@ function applyClassicLive3dQuad(quad) {
   const sizeLabel = `${w}px`;
   const heightLabel = `${h}px`;
   const sameSize = prevW === sizeLabel && prevH === heightLabel;
-  if (!sameSize) {
+  if (!cover && !sameSize) {
     chassis.style.setProperty('width', sizeLabel, 'important');
     chassis.style.setProperty('height', heightLabel, 'important');
   }
-  const ow = sameSize ? w : (chassis.offsetWidth || w);
-  const oh = sameSize ? h : (chassis.offsetHeight || h);
+  const ow = cover || sameSize ? w : (chassis.offsetWidth || w);
+  const oh = cover || sameSize ? h : (chassis.offsetHeight || h);
   const m = computeQuadMatrix3d(ow, oh, quad.tl, quad.tr, quad.bl, quad.br);
   if (!m) {
     if (prevW) chassis.style.setProperty('width', prevW, prevWPrio);
@@ -11664,7 +11759,30 @@ function settleClassicFaceAfterApproach() {
     clearClassicLive3dFace();
     return;
   }
-  const r = chassis.getBoundingClientRect();
+  /* Il rettangolo del transform prospettico è più largo/alto della radio vera e la lascia deformata. */
+  const quad = classicLive3dLastQuad;
+  const aspect = skinFaceAspect();
+  let left;
+  let top;
+  let w;
+  let h;
+  if (quad && liveQuadIsSane(quad)) {
+    const cx = (quad.tl.x + quad.tr.x + quad.bl.x + quad.br.x) / 4;
+    const cy = (quad.tl.y + quad.tr.y + quad.bl.y + quad.br.y) / 4;
+    const topW = Math.hypot(quad.tr.x - quad.tl.x, quad.tr.y - quad.tl.y);
+    const botW = Math.hypot(quad.br.x - quad.bl.x, quad.br.y - quad.bl.y);
+    w = Math.max(280, Math.round((topW + botW) / 2));
+    h = Math.max(120, Math.round(w / aspect));
+    left = cx - w / 2;
+    top = cy - h / 2;
+  } else {
+    const r = chassis.getBoundingClientRect();
+    const ref = classicLive3dRef;
+    w = ref && faceSizeMatchesSkin(ref.w, ref.h) ? ref.w : Math.round(r.width);
+    h = ref && faceSizeMatchesSkin(ref.w, ref.h) ? ref.h : Math.round(r.height);
+    left = r.left + r.width / 2 - w / 2;
+    top = r.top + r.height / 2 - h / 2;
+  }
   classicLive3dActive = false;
   classicLive3dRef = null;
   classicLive3dLastQuad = null;
@@ -11672,10 +11790,10 @@ function settleClassicFaceAfterApproach() {
   radio?.classList.remove('is-live-3d-face');
   chassis.style.transition = 'none';
   chassis.style.position = 'fixed';
-  chassis.style.left = `${Math.round(r.left)}px`;
-  chassis.style.top = `${Math.round(r.top)}px`;
-  chassis.style.setProperty('width', `${Math.round(r.width)}px`, 'important');
-  chassis.style.setProperty('height', `${Math.round(r.height)}px`, 'important');
+  chassis.style.left = `${Math.round(left)}px`;
+  chassis.style.top = `${Math.round(top)}px`;
+  chassis.style.setProperty('width', `${Math.round(w)}px`, 'important');
+  chassis.style.setProperty('height', `${Math.round(h)}px`, 'important');
   chassis.style.right = 'auto';
   chassis.style.bottom = 'auto';
   chassis.style.margin = '0';
@@ -12046,10 +12164,35 @@ function haltBgAnimationsForStandby() {
   }
 }
 
+/* Dopo standby la facciata DOM resta sulla matrix vecchia e il corpo 3D no. */
+function realignLiveVideoRadio() {
+  const theme = BG_THEMES.find((t) => t.id === bgThemeId);
+  if (!theme?.videoRadio3d || !videoCamLoop.active || videoCamLoop.themeId !== theme.id) return false;
+  const handle = videoRadio3dHandle;
+  const alive = Boolean(handle && (typeof handle.isAlive !== 'function' || handle.isAlive()));
+  if (!alive) {
+    try { startVideoRadio3d(theme); } catch (e) { /* ignore */ }
+    return true;
+  }
+  classicLive3dRef = null;
+  try { handle.recalibrate?.(); } catch (e) { /* ignore */ }
+  requestAnimationFrame(() => {
+    if (handle !== videoRadio3dHandle) return;
+    try { handle.recalibrate?.(); } catch (e) { /* ignore */ }
+  });
+  return true;
+}
+
 /* Ritorno: sempre gameplay fermo a schermo; il conteggio animazioni riparte da zero. */
 function resumeGameplayAfterStandby() {
   if (document.hidden) return;
   haltBgAnimationsForStandby();
+  if (videoCamLoop.active && videoCamLoop.themeId === bgThemeId) {
+    try { refreshVideoCameraMetrics(); } catch (e) { /* ignore */ }
+    try { realignLiveVideoRadio(); } catch (e) { /* ignore */ }
+    try { syncBgAnimationSchedule({ reset: true }); } catch (e) { /* ignore */ }
+    return;
+  }
   scheduleStableGameplayPose(350);
   try { syncBgAnimationSchedule({ reset: true }); } catch (e) { /* ignore */ }
 }
@@ -12068,10 +12211,14 @@ window.addEventListener('pageshow', (ev) => {
   const onViewportChange = () => {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    if (w === lastVw && h === lastVh) return;
+    if (!viewportChangeMatters(lastVw, lastVh, w, h)) return;
+    const flipped = (lastVh > lastVw) !== (h > w);
     lastVw = w;
     lastVh = h;
-    scheduleStableGameplayPose(260);
+    try { syncClassicVideoOrientation(); } catch (e) { /* ignore */ }
+    if (!flipped && !(radioSkinId === '' && videoCamLoop.active && videoCamLoop.theme?.videoRadio3d)) {
+      scheduleStableGameplayPose(260);
+    }
   };
   window.addEventListener('resize', onViewportChange, { passive: true });
   window.addEventListener('orientationchange', onViewportChange, { passive: true });
@@ -12080,6 +12227,15 @@ window.addEventListener('pageshow', (ev) => {
 /* Dopo standby/GPU sleep: se lo sfondo 3D parcheggiato è morto, ripristina (niente JPG obsolete). */
 function ensureSceneBgAfterResume() {
   const theme = BG_THEMES.find((t) => t.id === bgThemeId) || BG_THEMES[0];
+  /* Video già in corso (Natale, Ballo): non ricostruire lo sfondo, riallinea solo la faccia al 3D. */
+  if (theme?.videoBg && videoCamLoop.active && videoCamLoop.themeId === theme.id) {
+    try { resumeSceneVideoBg(); } catch (e) { /* ignore */ }
+    try { refreshVideoCameraMetrics(); } catch (e) { /* ignore */ }
+    if (theme.videoRadio3d) {
+      try { realignLiveVideoRadio(); } catch (e) { /* ignore */ }
+    }
+    return;
+  }
   if (themeUsesParked3dBg(theme) && world3dBgAlive() && sceneWorldBgThemeId === theme.id) {
     try { sceneWorldBgHandle.redraw?.(); } catch (e) { /* ignore */ }
     return;
@@ -12569,124 +12725,69 @@ function layoutSceneNicheBox() {
   });
 }
 
-/* ——— Ambiente video in loop: decoder <video> fuori schermo, tela visibile.
-   Android WebView disegna play/errore sul rettangolo del <video>; il CSS non lo copre. ——— */
+/* ——— Ambiente video in loop (es. Ballo salotto): muto, zero impatto su Web Audio ——— */
 const sceneVideoBg = {
   active: false,
   src: '',
-  mode: '',
   root: null,
   video: null,
   canvas: null,
   ctx: null,
-  decoderHost: null,
-  anim: null,
-  cover: null,
-  startAt: 0,
-  safeStart: false,
-  revealGen: 0,
-  drawRaf: 0,
-  drawing: false
+  shown: false,
+  gen: 0
 };
-
-function isSceneAnimSrc(src) {
-  return /\.(webp|gif|apng)(\?|$)/i.test(String(src || ''));
-}
-
-function hideSceneVideoSurface() {
-  const canvas = sceneVideoBg.canvas;
-  const anim = sceneVideoBg.anim;
-  const root = sceneVideoBg.root;
-  if (canvas) canvas.classList.remove('is-ready');
-  if (anim) anim.classList.remove('is-ready');
-  if (root) root.classList.remove('is-live');
-}
-
-function stopSceneVideoDraw() {
-  sceneVideoBg.drawing = false;
-  if (sceneVideoBg.drawRaf) {
-    try { cancelAnimationFrame(sceneVideoBg.drawRaf); } catch (e) { /* ignore */ }
-    sceneVideoBg.drawRaf = 0;
-  }
-}
 
 function sizeSceneVideoCanvas() {
   const canvas = sceneVideoBg.canvas;
   const root = sceneVideoBg.root;
   if (!canvas || !root) return;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const w = Math.max(2, Math.round((root.clientWidth || window.innerWidth || 2) * dpr));
-  const h = Math.max(2, Math.round((root.clientHeight || window.innerHeight || 2) * dpr));
+  const w = Math.max(2, Math.round((root.clientWidth || window.innerWidth) * dpr));
+  const h = Math.max(2, Math.round((root.clientHeight || window.innerHeight) * dpr));
   if (canvas.width !== w || canvas.height !== h) {
     canvas.width = w;
     canvas.height = h;
   }
 }
 
-function drawSceneVideoFrame() {
+/* Cover: il fotogramma riempie il canvas come object-fit:cover. */
+function paintSceneVideoFrame() {
   const video = sceneVideoBg.video;
   const canvas = sceneVideoBg.canvas;
   const ctx = sceneVideoBg.ctx;
-  const root = sceneVideoBg.root;
-  if (!sceneVideoBg.active || !video || !canvas || !ctx || !root) return false;
-  if (video.paused || video.ended || video.readyState < 2) return false;
+  if (!video || !canvas || !ctx) return false;
   const vw = video.videoWidth;
   const vh = video.videoHeight;
   if (!vw || !vh) return false;
-  const skip = Number(sceneVideoBg.startAt) || 0;
-  if (skip > 0 && video.currentTime + 0.04 < skip) {
-    try { video.currentTime = skip; } catch (e) { /* ignore */ }
-    return false;
-  }
-  sizeSceneVideoCanvas();
   const cw = canvas.width;
   const ch = canvas.height;
   const scale = Math.max(cw / vw, ch / vh);
   const dw = vw * scale;
   const dh = vh * scale;
   ctx.drawImage(video, (cw - dw) / 2, (ch - dh) / 2, dw, dh);
-  if (!canvas.classList.contains('is-ready')) canvas.classList.add('is-ready');
-  root.classList.add('is-live');
   return true;
 }
 
-function pumpSceneVideoCanvas() {
-  if (!sceneVideoBg.active || !sceneVideoBg.drawing) {
-    sceneVideoBg.drawRaf = 0;
-    return;
-  }
-  drawSceneVideoFrame();
-  const video = sceneVideoBg.video;
-  if (video && typeof video.requestVideoFrameCallback === 'function') {
-    try {
-      video.requestVideoFrameCallback(() => pumpSceneVideoCanvas());
-      return;
-    } catch (e) { /* RAF sotto */ }
-  }
-  sceneVideoBg.drawRaf = requestAnimationFrame(pumpSceneVideoCanvas);
-}
-
-function startSceneVideoDraw() {
-  if (sceneVideoBg.drawing) return;
-  sceneVideoBg.drawing = true;
-  pumpSceneVideoCanvas();
-}
-
-function armSceneVideoCover(theme) {
-  const cover = sceneVideoBg.cover;
-  const root = sceneVideoBg.root;
-  if (!cover || !root) return;
-  const useCover = Boolean(theme?.videoSafeStart && theme.image);
-  sceneVideoBg.safeStart = useCover;
-  root.classList.toggle('has-safe-cover', useCover);
-  if (useCover) {
-    cover.style.backgroundImage = `url("${theme.image}")`;
-    cover.hidden = false;
-  } else {
-    cover.style.backgroundImage = '';
-    cover.hidden = true;
-  }
-  hideSceneVideoSurface();
+function kickSceneVideoPaint() {
+  const gen = ++sceneVideoBg.gen;
+  const step = () => {
+    if (gen !== sceneVideoBg.gen || !sceneVideoBg.active) return;
+    sizeSceneVideoCanvas();
+    const ok = paintSceneVideoFrame();
+    if (ok && !sceneVideoBg.shown && sceneVideoBg.canvas) {
+      sceneVideoBg.shown = true;
+      sceneVideoBg.canvas.classList.add('is-ready');
+    }
+    const video = sceneVideoBg.video;
+    if (!video) return;
+    if (video.paused && ok) return;
+    if (typeof video.requestVideoFrameCallback === 'function' && video.readyState >= 2) {
+      video.requestVideoFrameCallback(() => step());
+    } else {
+      requestAnimationFrame(step);
+    }
+  };
+  step();
 }
 
 function ensureSceneVideoDom() {
@@ -12696,9 +12797,12 @@ function ensureSceneVideoDom() {
   root.className = 'scene-video-layer';
   root.setAttribute('aria-hidden', 'true');
 
-  const decoderHost = document.createElement('div');
-  decoderHost.className = 'scene-video-decoder';
-  decoderHost.setAttribute('aria-hidden', 'true');
+  const canvas = document.createElement('canvas');
+  canvas.className = 'scene-video-canvas';
+
+  const host = document.createElement('div');
+  host.className = 'scene-video-decode';
+  host.setAttribute('aria-hidden', 'true');
 
   const video = document.createElement('video');
   video.className = 'scene-video-el';
@@ -12707,70 +12811,30 @@ function ensureSceneVideoDom() {
   video.muted = true;
   video.defaultMuted = true;
   video.playsInline = true;
-  video.controls = false;
   video.preload = 'auto';
-  video.disablePictureInPicture = true;
-  try { video.disableRemotePlayback = true; } catch (e) { /* ignore */ }
+  video.controls = false;
   video.setAttribute('autoplay', '');
   video.setAttribute('loop', '');
   video.setAttribute('muted', '');
   video.setAttribute('playsinline', '');
   video.setAttribute('webkit-playsinline', '');
-  video.setAttribute('controlslist', 'nodownload nofullscreen noremoteplayback noplaybackrate');
-  video.setAttribute('disablepictureinpicture', '');
   video.setAttribute('disableremoteplayback', '');
-  video.removeAttribute('controls');
-
-  const canvas = document.createElement('canvas');
-  canvas.className = 'scene-video-canvas';
-  canvas.setAttribute('aria-hidden', 'true');
-
-  const cover = document.createElement('div');
-  cover.className = 'scene-video-cover';
-  cover.hidden = true;
-  cover.setAttribute('aria-hidden', 'true');
-
-  const anim = document.createElement('img');
-  anim.className = 'scene-video-anim';
-  anim.alt = '';
-  anim.decoding = 'async';
-  anim.setAttribute('aria-hidden', 'true');
-  anim.addEventListener('load', () => {
-    if (!sceneVideoBg.active || sceneVideoBg.mode !== 'anim') return;
-    anim.classList.add('is-ready');
-    sceneVideoBg.root?.classList.add('is-live');
-  });
-
-  video.addEventListener('playing', () => {
-    if (sceneVideoBg.mode !== 'video') return;
-    startSceneVideoDraw();
-  });
-  video.addEventListener('pause', () => {
-    sceneVideoBg.revealGen += 1;
-    stopSceneVideoDraw();
-    hideSceneVideoSurface();
-  });
+  try { video.disablePictureInPicture = true; } catch (e) { /* ignore */ }
   video.addEventListener('error', () => {
-    sceneVideoBg.revealGen += 1;
-    stopSceneVideoDraw();
-    hideSceneVideoSurface();
+    sceneVideoBg.shown = false;
+    sceneVideoBg.canvas?.classList.remove('is-ready');
   });
 
-  decoderHost.appendChild(video);
+  host.appendChild(video);
   root.appendChild(canvas);
-  root.appendChild(anim);
-  root.appendChild(cover);
-  document.body.appendChild(decoderHost);
   if (radio?.parentNode) radio.parentNode.insertBefore(root, radio);
   else document.body.appendChild(root);
+  document.body.appendChild(host);
 
   sceneVideoBg.root = root;
   sceneVideoBg.video = video;
   sceneVideoBg.canvas = canvas;
-  sceneVideoBg.ctx = canvas.getContext('2d', { alpha: false });
-  sceneVideoBg.decoderHost = decoderHost;
-  sceneVideoBg.anim = anim;
-  sceneVideoBg.cover = cover;
+  sceneVideoBg.ctx = canvas.getContext('2d', { alpha: false }) || canvas.getContext('2d');
   return root;
 }
 
@@ -12778,98 +12842,42 @@ function startSceneVideoBg(theme) {
   if (!theme?.videoBg) return;
   const root = ensureSceneVideoDom();
   const video = sceneVideoBg.video;
-  const anim = sceneVideoBg.anim;
   sceneVideoBg.active = true;
-  sceneVideoBg.startAt = Math.max(0, Number(theme.videoStartAt) || 0);
-  sceneVideoBg.revealGen += 1;
-  armSceneVideoCover(theme);
+  /* Poster sul layer finché il canvas non ha un fotogramma vero. Mai sul <video>. */
   if (theme.image) {
     root.style.backgroundImage = `url("${theme.image}")`;
   } else {
     root.style.backgroundImage = '';
   }
-  root.classList.add('is-on');
-  const nextSrc = `${theme.videoBg}?v=${APP_VERSION}`;
-  const useAnim = isSceneAnimSrc(theme.videoBg);
-  sceneVideoBg.mode = useAnim ? 'anim' : 'video';
-
-  if (useAnim) {
-    stopSceneVideoDraw();
-    if (video) {
-      try { video.pause(); } catch (e) { /* ignore */ }
-      try {
-        video.removeAttribute('src');
-        video.load();
-      } catch (e) { /* ignore */ }
-    }
-    if (sceneVideoBg.canvas) sceneVideoBg.canvas.classList.remove('is-ready');
-    if (!anim) return;
-    const show = () => {
-      if (!sceneVideoBg.active || sceneVideoBg.mode !== 'anim') return;
-      anim.classList.add('is-ready');
-      root.classList.add('is-live');
-    };
-    if (sceneVideoBg.src !== nextSrc) {
-      sceneVideoBg.src = nextSrc;
-      hideSceneVideoSurface();
-      anim.src = nextSrc;
-    } else if (anim.complete && anim.naturalWidth) {
-      show();
-    }
-    return;
-  }
-
-  if (anim) {
-    anim.classList.remove('is-ready');
-    try { anim.removeAttribute('src'); } catch (e) { /* ignore */ }
-  }
   try { video.removeAttribute('poster'); } catch (e) { /* ignore */ }
-  try { video.removeAttribute('controls'); } catch (e) { /* ignore */ }
-  video.controls = false;
+  root.classList.add('is-on');
   video.muted = true;
   video.defaultMuted = true;
   video.loop = true;
   video.playbackRate = 1;
+  const nextSrc = `${theme.videoBg}?v=${APP_VERSION}`;
   if (sceneVideoBg.src !== nextSrc) {
     sceneVideoBg.src = nextSrc;
-    hideSceneVideoSurface();
+    sceneVideoBg.shown = false;
+    sceneVideoBg.canvas?.classList.remove('is-ready');
     video.src = nextSrc;
     try { video.load(); } catch (e) { /* ignore */ }
   }
-  const kick = () => {
-    if (sceneVideoBg.mode !== 'video') return;
-    const skip = sceneVideoBg.startAt;
-    if (skip > 0) {
-      try {
-        if (video.readyState >= 1 && video.currentTime < skip) video.currentTime = skip;
-      } catch (e) { /* ignore */ }
-    }
-    if (document.visibilityState === 'hidden') return;
+  kickSceneVideoPaint();
+  if (document.visibilityState !== 'hidden') {
     const p = video.play();
-    if (p) p.catch(() => { hideSceneVideoSurface(); });
-    else startSceneVideoDraw();
-  };
-  if (video.readyState >= 1) kick();
-  else video.addEventListener('loadedmetadata', kick, { once: true });
+    if (p) p.catch(() => {});
+  }
 }
 
 function stopSceneVideoBg() {
   sceneVideoBg.active = false;
-  sceneVideoBg.startAt = 0;
-  sceneVideoBg.safeStart = false;
-  sceneVideoBg.mode = '';
-  sceneVideoBg.revealGen += 1;
-  stopSceneVideoDraw();
+  sceneVideoBg.gen += 1;
   if (sceneVideoBg.root) {
-    sceneVideoBg.root.classList.remove('is-on', 'is-live', 'has-safe-cover');
+    sceneVideoBg.root.classList.remove('is-on');
     sceneVideoBg.root.style.transform = '';
     sceneVideoBg.root.style.transformOrigin = '';
   }
-  if (sceneVideoBg.cover) {
-    sceneVideoBg.cover.hidden = true;
-    sceneVideoBg.cover.style.backgroundImage = '';
-  }
-  hideSceneVideoSurface();
   if (sceneVideoBg.video) {
     try { sceneVideoBg.video.pause(); } catch (e) { /* ignore */ }
   }
@@ -13125,6 +13133,7 @@ function getCameraBackdropEl(theme) {
 function refreshVideoCameraMetrics() {
   if (!videoCamLoop.active || !videoCamLoop.theme || videoCamLoop.themeId !== bgThemeId) return;
   if (skinSlide || radio?.classList.contains('is-skin-sliding')) return;
+  if (radio?.classList.contains('is-portrait-stereo')) return;
   const m = computeVideoCameraMetrics(videoCamLoop.theme, radioSkinId);
   if (!m) return;
   videoCamLoop.metrics = m;
@@ -13317,7 +13326,15 @@ function applyVideoCameraFrame(metrics, p, opts = {}) {
   if (opts.videoOnly) return;
   if (videoRadio3dHandle) {
     try { videoRadio3dHandle.setT(t); } catch (e) { /* ignore */ }
+    if (classicVideoPortraitHold()) {
+      showClassicStereoFullscreen();
+      return;
+    }
     if (!videoPlateIsFlat()) return;
+  }
+  if (classicVideoPortraitHold()) {
+    showClassicStereoFullscreen();
+    return;
   }
   if (
     videoApproachLocksFarPose(videoCamLoop.theme)
@@ -13459,6 +13476,7 @@ function startInteractiveCameraEngine(theme, opts = {}) {
     startSceneVideoBg(theme);
   }
   applyRadioSkin({ light: true });
+  releaseClassicPortraitStereo();
 
   const bgEl = getCameraBackdropEl(theme);
   const metrics = computeVideoCameraMetrics(theme, radioSkinId);
@@ -13498,6 +13516,12 @@ function startInteractiveCameraEngine(theme, opts = {}) {
 
   applyVideoCameraFrame(metrics, startP, { bgEl });
   syncVideoCamClassesForPose(startP, false);
+  /* Classic 70/80: la linea TUNING→FM va misurata subito, anche da lontano. */
+  try { placeTuneBridge(); } catch (e) { /* ignore */ }
+  requestAnimationFrame(() => {
+    if (!videoCamLoop.active || videoCamLoop.gen !== myGen) return;
+    try { placeTuneBridge(); } catch (e) { /* ignore */ }
+  });
   if (startP >= 0.9995 && chassis && !theme.videoRadio3d) {
     chassis.style.transition = '';
     chassis.style.transform = '';
@@ -13583,9 +13607,27 @@ function startInteractiveCameraEngine(theme, opts = {}) {
       videoApproachRaf = requestAnimationFrame(tick);
       return;
     }
+    const classicPortrait = radioSkinId === ''
+      && videoCamLoop.theme?.videoRadio3d
+      && classicVideoPortraitHold();
+    if (classicPortrait) showClassicStereoFullscreen();
+    else if (classicPortraitStereoOn || radio?.classList.contains('is-portrait-stereo')) {
+      releaseClassicPortraitStereo();
+    }
     const vw = window.innerWidth || 0;
     const vh = window.innerHeight || 0;
-    if (videoCamLoop.skinId !== radioSkinId || videoCamLoop.vw !== vw || videoCamLoop.vh !== vh) {
+    const orientFlip = (videoCamLoop.vh > videoCamLoop.vw) !== (vh > vw);
+    if (orientFlip || radio?.classList.contains('is-portrait-stereo')) {
+      videoCamLoop.vw = vw;
+      videoCamLoop.vh = vh;
+    }
+    const viewChanged = !orientFlip
+      && !radio?.classList.contains('is-portrait-stereo')
+      && (
+        videoCamLoop.skinId !== radioSkinId
+        || viewportChangeMatters(videoCamLoop.vw, videoCamLoop.vh, vw, vh)
+      );
+    if (viewChanged) {
       const skinChanged = videoCamLoop.skinId !== radioSkinId;
       refreshVideoCameraMetrics();
       if (skinChanged && videoCamLoop.theme?.videoRadio3d && !pendingSkinCommitCleanup) {
@@ -13819,13 +13861,7 @@ window.addEventListener('click', (event) => {
 }, { capture: true });
 
 function pauseSceneVideoBg() {
-  if (!sceneVideoBg.active) return;
-  /* Natale WebP: niente <video>, il loop resta visibile senza player. */
-  if (sceneVideoBg.mode === 'anim') return;
-  if (!sceneVideoBg.video) return;
-  sceneVideoBg.revealGen += 1;
-  stopSceneVideoDraw();
-  hideSceneVideoSurface();
+  if (!sceneVideoBg.active || !sceneVideoBg.video) return;
   try { sceneVideoBg.video.pause(); } catch (e) { /* ignore */ }
 }
 
@@ -13834,18 +13870,14 @@ function balloOutRadioPaused() {
 }
 
 function resumeSceneVideoBg() {
-  if (!sceneVideoBg.active) return;
-  if (sceneVideoBg.mode === 'anim') return;
-  if (!sceneVideoBg.video) return;
+  if (!sceneVideoBg.active || !sceneVideoBg.video) return;
   if (document.visibilityState === 'hidden') return;
   if (balloOutRadioPaused()) return;
   sceneVideoBg.video.muted = true;
+  kickSceneVideoPaint();
   if (sceneVideoBg.video.paused) {
     const p = sceneVideoBg.video.play();
-    if (p) p.catch(() => { hideSceneVideoSurface(); });
-    else startSceneVideoDraw();
-  } else {
-    startSceneVideoDraw();
+    if (p) p.catch(() => {});
   }
 }
 
@@ -15046,6 +15078,7 @@ async function playSceneApproach3D(theme, opts = {}) {
         if (useLiveDomFace) {
           /* Sgancio pin/nicchia + misura naturale + recalibrate + quad live nello stesso tick. */
           try {
+            releaseClassicPortraitStereo();
             clearClassicLive3dFace();
             void chassis?.offsetWidth;
             classicLive3dRef = measureClassicLive3dRef();

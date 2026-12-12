@@ -2575,6 +2575,7 @@ export function playApproach3D(opts = {}) {
   let cleanFaceRect = null;
   function getCleanTargetRect() {
     if (!targetEl?.getBoundingClientRect) return cleanFaceRect;
+    if (targetEl.closest?.('.is-portrait-stereo')) return cleanFaceRect;
     const transformed = Boolean(targetEl.closest?.('.is-live-3d-face'));
     if (!transformed) {
       const r = targetEl.getBoundingClientRect();
@@ -4240,6 +4241,13 @@ export function playApproach3D(opts = {}) {
       if (disposed || parkedAsBg || editPose) return;
       cleanFaceRect = null;
       try {
+        if (videoPlate) {
+          const w = Math.max(1, window.innerWidth);
+          const h = Math.max(1, window.innerHeight);
+          camera.aspect = w / h;
+          camera.updateProjectionMatrix();
+          renderer.setSize(w, h);
+        }
         calibrateCameraEndpoints();
         if (videoPlate) {
           applyCameraAt(videoPlateT);
