@@ -583,6 +583,8 @@ export function playApproach3D(opts = {}) {
   let vintage50FaceLocal = null;
   let isMini50Model = false;
   let mini50FaceLocal = null;
+  let isSonoraModel = false;
+  let sonoraFaceLocal = null;
   let mini50Rig = null;
   let slideParts = [];
   let matBag = [];
@@ -1893,6 +1895,12 @@ export function playApproach3D(opts = {}) {
   }
 
   function rigGameplayParts(modelRoot) {
+    if (isSonoraModel) {
+      isMini50Model = false;
+      isClassic7080Model = false;
+      isVintage50Model = false;
+      return;
+    }
     const by = (re) => collectMeshes(modelRoot, (name) => re.test(name));
     isMini50Model = Boolean(modelRoot.getObjectByName('Mini50_VolKnob') || modelRoot.getObjectByName('Mini50_Btn_Power'));
     mini50Rig = null;
@@ -3122,6 +3130,7 @@ export function playApproach3D(opts = {}) {
       isClassic7080Model
       || (isVintage50Model && vintage50FaceLocal)
       || (isMini50Model && mini50FaceLocal)
+      || (isSonoraModel && sonoraFaceLocal)
     );
   }
 
@@ -3129,6 +3138,7 @@ export function playApproach3D(opts = {}) {
     if (isClassic7080Model) return CLASSIC_FACE_LOCAL;
     if (isVintage50Model && vintage50FaceLocal) return vintage50FaceLocal;
     if (isMini50Model && mini50FaceLocal) return mini50FaceLocal;
+    if (isSonoraModel && sonoraFaceLocal) return sonoraFaceLocal;
     return null;
   }
 
@@ -3163,6 +3173,16 @@ export function playApproach3D(opts = {}) {
 
   function applyClassicShellOnlyForDomFace(modelRoot) {
     if (!liveDomFace || editPose || !modelRoot) return;
+    if (isSonoraModel) {
+      /* La foto è la facciata. Resta il mobile (fianchi, retro, antenna). */
+      modelRoot.traverse((obj) => {
+        if (!obj.isMesh) return;
+        const nm = `${obj.name || ''} ${obj.parent?.name || ''}`;
+        const keep = /Cabinet|rolled_surround|Telescopic_aerial|Aerial_|Vented_service|Inlet_|Power_inlet|Audio_jack|Jack_collar|appliance_inlet|Recessed_power|Screw_slot|Service_cover/i;
+        if (!keep.test(nm)) obj.visible = false;
+      });
+      return;
+    }
     if (isMini50Model) {
       /* Mini Radio 50 con facciata gameplay DOM HD completa (maniglia cromata lucida inclusa):
          - Nascondi sempre i 14 nodi piatti frontali 3D (nessun controllo doppio).
@@ -3505,17 +3525,32 @@ export function playApproach3D(opts = {}) {
       const modelRoot = baseScene.clone(true);
       /* Vintage 50 & Mini 50: calcola il rettangolo esatto della facciata PRIMA di ruotare/scalare. */
       modelRoot.updateMatrixWorld(true);
-      isVintage50Model = !/classic7080|mini50/i.test(modelUrl) && Boolean(
+      isSonoraModel = /sonora/i.test(modelUrl);
+      isVintage50Model = !isSonoraModel && !/classic7080|mini50/i.test(modelUrl) && Boolean(
         /vintage60|vintage50/i.test(modelUrl) || modelRoot.getObjectByName('Vintage60')
       );
-      isMini50Model = Boolean(
+      isMini50Model = !isSonoraModel && Boolean(
         /mini50/i.test(modelUrl)
         || modelRoot.getObjectByName('Mini50_VolKnob')
         || modelRoot.getObjectByName('Mini50_Cabinet')
       );
       vintage50FaceLocal = null;
       mini50FaceLocal = null;
-      if (isVintage50Model) {
+      sonoraFaceLocal = null;
+      if (isSonoraModel) {
+        /* Piano della fascia, Z-up, prima della rotazione in piedi. La foto include maniglia e piedi. */
+        const x0 = -0.1812;
+        const x1 = 0.1812;
+        const z0 = 0;
+        const z1 = 0.2808;
+        const yF = -0.078;
+        sonoraFaceLocal = [
+          new THREE.Vector3(x0, yF, z1),
+          new THREE.Vector3(x1, yF, z1),
+          new THREE.Vector3(x0, yF, z0),
+          new THREE.Vector3(x1, yF, z0)
+        ];
+      } else if (isVintage50Model) {
         const lb = new THREE.Box3().setFromObject(modelRoot);
         const ls = lb.getSize(new THREE.Vector3());
         if (ls.x > 1e-6 && ls.y > 1e-6 && ls.z > 1e-6) {

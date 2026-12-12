@@ -477,7 +477,7 @@ button {
     linear-gradient(180deg, #2e2e2e 0%, #1a1a1a 14%, #101010 42%, #171717 72%, #0b0b0b 100%);
 }
 
-.radio.texture-wood:not(.skin-vintage50):not(.skin-mini50) > .chassis {
+.radio.texture-wood:not(.skin-vintage50):not(.skin-mini50):not(.skin-sonora) > .chassis {
   background-color: #3a2416;
   background-image: url("/img/skins/classic-wood.jpg");
   background-size: cover;
@@ -489,7 +489,7 @@ button {
     0 18px 30px rgba(40, 18, 6, 0.45);
 }
 
-.radio.texture-wood:not(.skin-vintage50):not(.skin-mini50) .metal {
+.radio.texture-wood:not(.skin-vintage50):not(.skin-mini50):not(.skin-sonora) .metal {
   background-color: #8a5530;
   background-image:
     linear-gradient(165deg, rgba(255, 236, 210, 0.42) 0%, rgba(255, 220, 180, 0.08) 28%, transparent 46%),
@@ -498,7 +498,7 @@ button {
   background-position: center;
 }
 
-.radio.texture-wood:not(.skin-vintage50):not(.skin-mini50) .metal::before {
+.radio.texture-wood:not(.skin-vintage50):not(.skin-mini50):not(.skin-sonora) .metal::before {
   background:
     radial-gradient(90% 55% at 32% 0%, rgba(255, 244, 220, 0.38), transparent 58%),
     radial-gradient(70% 40% at 80% 100%, rgba(60, 28, 12, 0.16), transparent 55%);
@@ -1204,8 +1204,8 @@ button {
 }
 /* Classic 70/80 in nicchia: NON togliere la cornice metallica a anelli —
    lo shadow “semplice” della nicchia deformava/rompeva visualmente solo questa skin. */
-.radio.is-scene-niche:not(.skin-vintage50):not(.skin-mini50):not(.is-live-3d-face) .chassis,
-.radio.is-scene-niche:not(.skin-vintage50):not(.skin-mini50).has-scene-bg:not(.is-live-3d-face) .chassis {
+.radio.is-scene-niche:not(.skin-vintage50):not(.skin-mini50):not(.skin-sonora):not(.is-live-3d-face) .chassis,
+.radio.is-scene-niche:not(.skin-vintage50):not(.skin-mini50):not(.skin-sonora).has-scene-bg:not(.is-live-3d-face) .chassis {
   box-shadow:
     inset 0 2px 0 rgba(255, 255, 255, 0.42),
     inset 0 -10px 16px rgba(0, 0, 0, 0.55),
@@ -10085,7 +10085,7 @@ audio {
   backface-visibility: hidden;
   will-change: transform;
 }
-.radio:not(.skin-vintage50):not(.skin-mini50).is-live-3d-face > .chassis {
+.radio:not(.skin-vintage50):not(.skin-mini50):not(.skin-sonora).is-live-3d-face > .chassis {
   border-radius: 8px;
   box-shadow:
     inset 0 2px 0 rgba(255, 255, 255, 0.42),
@@ -10099,7 +10099,7 @@ audio {
     0 16px 24px rgba(0, 0, 0, 0.55),
     0 36px 54px rgba(0, 0, 0, 0.45);
 }
-.radio.texture-wood:not(.skin-vintage50):not(.skin-mini50).is-live-3d-face > .chassis {
+.radio.texture-wood:not(.skin-vintage50):not(.skin-mini50):not(.skin-sonora):not(.skin-sonora).is-live-3d-face > .chassis {
   background-color: #3a2416;
   background-image: url("/img/skins/classic-wood.jpg");
   background-size: cover;
@@ -12389,12 +12389,12 @@ audio {
 }
 
 /* Classic 70/80 texture marrone: vince sulle cornici metal delle scene e del fullscreen. */
-.radio.texture-wood:not(.skin-vintage50):not(.skin-mini50) > .chassis,
-.radio.texture-wood:not(.skin-vintage50):not(.skin-mini50).has-real-bg > .chassis,
-.radio.texture-wood:not(.skin-vintage50):not(.skin-mini50).has-world-3d-bg > .chassis,
-.radio.texture-wood:not(.skin-vintage50):not(.skin-mini50).is-live-3d-face > .chassis,
-.radio.texture-wood:not(.skin-vintage50):not(.skin-mini50).is-fit-fullscreen > .chassis,
-.is-ios .radio.texture-wood:not(.skin-vintage50):not(.skin-mini50).is-fit-fullscreen > .chassis {
+.radio.texture-wood:not(.skin-vintage50):not(.skin-mini50):not(.skin-sonora) > .chassis,
+.radio.texture-wood:not(.skin-vintage50):not(.skin-mini50):not(.skin-sonora).has-real-bg > .chassis,
+.radio.texture-wood:not(.skin-vintage50):not(.skin-mini50):not(.skin-sonora).has-world-3d-bg > .chassis,
+.radio.texture-wood:not(.skin-vintage50):not(.skin-mini50):not(.skin-sonora).is-live-3d-face > .chassis,
+.radio.texture-wood:not(.skin-vintage50):not(.skin-mini50):not(.skin-sonora).is-fit-fullscreen > .chassis,
+.is-ios .radio.texture-wood:not(.skin-vintage50):not(.skin-mini50):not(.skin-sonora).is-fit-fullscreen > .chassis {
   background-color: #3a2416 !important;
   background-image: url("/img/skins/classic-wood.jpg") !important;
   background-size: cover !important;
@@ -12442,6 +12442,253 @@ html.is-ios .spec-pause-ch-ground {
   mask-image: none;
   will-change: auto;
   opacity: 0.42;
+}
+
+/* Sonora: facciata foto come le altre radio, controlli HTML davanti. */
+.sonora-ui { display: none; }
+.radio.skin-sonora:not(.is-scene-niche):not(.is-live-3d-face) {
+  align-items: flex-end !important;
+  padding: 0 0 clamp(10px, 3.8dvh, 42px) !important;
+}
+.radio.skin-sonora > .chassis,
+.radio.skin-sonora.is-fit-fullscreen > .chassis,
+.radio.skin-sonora.is-fit-fullscreen.has-scene-bg > .chassis,
+.radio.texture-wood.skin-sonora > .chassis,
+.radio.texture-wood.skin-sonora.is-live-3d-face > .chassis,
+.radio.texture-wood.skin-sonora.has-real-bg > .chassis,
+.radio.texture-wood.skin-sonora.has-world-3d-bg > .chassis,
+.radio.texture-wood.skin-sonora.is-fit-fullscreen > .chassis {
+  --sonora-w: min(90vw, 1100px, calc(82dvh * 1.3133));
+  width: var(--sonora-w) !important;
+  height: calc(var(--sonora-w) * 632 / 830) !important;
+  max-width: none !important;
+  max-height: none !important;
+  padding: 0 !important;
+  border-radius: 0 !important;
+  background-color: transparent !important;
+  background-image: url("/img/skins/sonora-face.png?v=730") !important;
+  background-size: 100% 100% !important;
+  background-position: center !important;
+  background-repeat: no-repeat !important;
+  box-shadow: none !important;
+  border: none !important;
+  overflow: visible !important;
+  filter: drop-shadow(0 18px 24px rgba(0, 0, 0, 0.5));
+}
+.radio.is-scene-niche.skin-sonora > .chassis,
+.radio.is-scene-niche.skin-sonora.is-fit-fullscreen > .chassis {
+  width: var(--niche-w, 60vw) !important;
+  height: var(--niche-h, 46vw) !important;
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.42)) !important;
+  box-shadow: none !important;
+}
+.radio.skin-sonora.is-live-3d-face > .chassis {
+  clip-path: none !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  background-color: transparent !important;
+  background-image: url("/img/skins/sonora-face.png?v=730") !important;
+  background-size: 100% 100% !important;
+  filter: drop-shadow(0 16px 22px rgba(0, 0, 0, 0.5)) !important;
+}
+.radio.skin-sonora .sonora-ui {
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  pointer-events: none;
+}
+.sonora-needle {
+  position: absolute;
+  left: 72.5%;
+  top: 38%;
+  width: 0.7%;
+  height: 14.2%;
+  margin-left: -0.35%;
+  background: linear-gradient(#5a4630, #1c140c);
+  border-radius: 2px;
+  transform-origin: 50% 100%;
+  box-shadow: 0 0 1px rgba(0, 0, 0, 0.6);
+}
+.sonora-readout {
+  position: absolute;
+  left: 63.4%;
+  top: 54.6%;
+  width: 18.2%;
+  height: 11.2%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.08em;
+  background: #070605;
+  border-radius: 3px;
+  color: transparent;
+  font-family: "Share Tech Mono", ui-monospace, monospace;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  line-height: 1.05;
+  text-align: center;
+  text-transform: uppercase;
+  overflow: hidden;
+  pointer-events: none;
+}
+.radio.skin-sonora .sonora-ui.is-on .sonora-readout {
+  color: #ffb03a;
+  text-shadow: 0 0 6px rgba(255, 150, 40, 0.45);
+}
+.sonora-freq { font-size: clamp(9px, 1.55vw, 18px); max-width: 100%; white-space: nowrap; }
+.sonora-status { font-size: clamp(7px, 1.05vw, 13px); max-width: 96%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sonora-key {
+  position: absolute;
+  width: 5.4%;
+  height: 7.1%;
+  transform: translate(-50%, -50%);
+  border: 0;
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.sonora-tone {
+  position: absolute;
+  left: 47.9%;
+  top: 81.5%;
+  width: 2.2%;
+  height: 5.4%;
+  transform: translate(-50%, -50%);
+  border-radius: 40%;
+  background: radial-gradient(circle at 40% 35%, #f3e2b8, #b08a45 55%, #6d5424);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  pointer-events: auto;
+  touch-action: none;
+  cursor: ew-resize;
+}
+.sonora-knob {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  touch-action: none;
+  cursor: grab;
+}
+.sonora-knob.is-vol { left: 60.72%; top: 78.8%; width: 9.64%; }
+.sonora-knob.is-tune { left: 83.13%; top: 79.11%; width: 9.64%; }
+.sonora-knob img {
+  display: block;
+  width: 100%;
+  height: auto;
+  transform-origin: 50% 50%;
+  pointer-events: none;
+  user-select: none;
+}
+.radio.is-phone-full.skin-sonora > .chassis,
+.radio.is-phone-full.skin-sonora.has-scene-bg > .chassis {
+  --sonora-h: min(calc(var(--phone-full-w) / 1.7), calc(100dvh - 18px));
+  width: calc(var(--sonora-h) * 830 / 632) !important;
+  height: var(--sonora-h) !important;
+}
+.radio.skin-sonora .metal,
+.radio.skin-sonora .sheen,
+.radio.skin-sonora .chassis-foot,
+.radio.skin-sonora .controls,
+.radio.skin-sonora .speaker,
+.radio.skin-sonora .speaker-grille,
+.radio.skin-sonora .view-btn,
+.radio.skin-sonora .face-edit-btn,
+.radio.skin-sonora .settings-btn,
+.radio.skin-sonora .v50-signal-meter,
+.radio.skin-sonora .v50-odo,
+.radio.skin-sonora .v50-screw-cap,
+.radio.skin-sonora .v50-screw-cap-bot,
+.radio.skin-sonora .v50-paint-layer,
+.radio.skin-sonora .vintage-needle-rail,
+.radio.skin-sonora .m50-scale-glow,
+.radio.skin-sonora .m50-signal-led,
+.radio.skin-sonora .m50-mark-lamps,
+.radio.skin-sonora .m50-needle-rail,
+.radio.skin-sonora .m50-tone-slider,
+.radio.skin-sonora .m50-tone-knob,
+.radio.skin-sonora .m50-band-btn {
+  display: none !important;
+}
+.radio.skin-sonora .panel,
+.radio.skin-sonora .bezel,
+.radio.skin-sonora .glass {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  margin: 0 !important;
+  padding: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  border: none !important;
+  pointer-events: none;
+}
+.radio.skin-sonora .glass > :not(.settings-bay):not(.alarm-ring-panel) {
+  display: none !important;
+}
+.radio.skin-sonora .settings-bay {
+  z-index: 20 !important;
+  pointer-events: none !important;
+}
+.radio.skin-sonora .settings-swipe-zone {
+  left: auto !important;
+  right: 0 !important;
+  top: 6% !important;
+  width: 8% !important;
+  height: 78% !important;
+  pointer-events: auto !important;
+}
+.radio.skin-sonora .monitor-settings:not(.is-hidden),
+.radio.skin-sonora .monitor-cast:not(.is-hidden) {
+  pointer-events: auto !important;
+}
+.radio.skin-sonora:has(.monitor-settings:not(.is-hidden), .monitor-cast:not(.is-hidden)) .panel,
+.radio.skin-sonora:has(.monitor-settings:not(.is-hidden), .monitor-cast:not(.is-hidden)) .bezel,
+.radio.skin-sonora:has(.monitor-settings:not(.is-hidden), .monitor-cast:not(.is-hidden)) .glass {
+  z-index: 40;
+}
+.sonora-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: auto;
+}
+.sonora-stage[hidden] { display: none !important; }
+.sonora-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+.sonora-readout {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.12em;
+  pointer-events: none;
+  color: transparent;
+  font-family: "Share Tech Mono", ui-monospace, monospace;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  text-align: center;
+  text-transform: uppercase;
+  overflow: hidden;
+}
+.sonora-readout.is-on {
+  color: #ffb03a;
+  text-shadow: 0 0 6px rgba(255, 150, 40, 0.55);
+}
+.sonora-freq,
+.sonora-status {
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 

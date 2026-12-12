@@ -14,7 +14,7 @@
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <meta name="application-name" content="MyTuner">
 <link rel="preload" as="image" href="img/skins/classic-wood.jpg">
-<link rel="stylesheet" href="css/radio.css?v=724">
+<link rel="stylesheet" href="css/radio.css?v=730">
 <link rel="preload" as="image" href="img/bg/banco-falegname-vuoto.jpg?v=489">
 <link rel="preload" as="image" href="img/skins/vintage-50-face.jpg?v=270">
 <link rel="preload" as="image" href="img/skins/vintage-50-crown.png?v=262">
@@ -60,6 +60,25 @@ window.__onGCastApiAvailable = function (isAvailable) {
 <div class="settings-bay-marquee is-hidden" id="settingsBayMarquee" aria-hidden="true"></div>
 <div class="radio" id="radio">
   <div class="chassis">
+    <div class="sonora-ui" id="sonoraUi" aria-hidden="true">
+      <i class="sonora-needle" id="sonoraNeedle" aria-hidden="true"></i>
+      <div class="sonora-readout" id="sonoraReadout">
+        <span class="sonora-freq" id="sonoraFreq"></span>
+        <span class="sonora-status" id="sonoraStatus"></span>
+      </div>
+      <button type="button" class="sonora-key" data-sonora="power" style="left:16.2%;top:81.3%" aria-label="Accensione"></button>
+      <button type="button" class="sonora-key" data-sonora="play" style="left:21.7%;top:81.3%" aria-label="Play"></button>
+      <button type="button" class="sonora-key" data-sonora="band" style="left:27.9%;top:81.3%" aria-label="FM AM"></button>
+      <button type="button" class="sonora-key" data-sonora="prev" style="left:34.6%;top:81.3%" aria-label="Stazione precedente"></button>
+      <button type="button" class="sonora-key" data-sonora="next" style="left:40.8%;top:81.3%" aria-label="Stazione successiva"></button>
+      <i class="sonora-tone" id="sonoraTone" aria-hidden="true"></i>
+      <div class="sonora-knob is-vol" id="sonoraVol" role="slider" aria-label="Volume" aria-valuemin="0" aria-valuemax="10">
+        <img src="img/skins/sonora-vol.png?v=730" alt="" draggable="false">
+      </div>
+      <div class="sonora-knob is-tune" id="sonoraTune" role="slider" aria-label="Sintonia">
+        <img src="img/skins/sonora-tune.png?v=730" alt="" draggable="false">
+      </div>
+    </div>
     <span class="chassis-foot is-left" aria-hidden="true"><i class="foot-collar"></i><i class="foot-body"></i><i class="foot-ring"></i><i class="foot-pad"></i></span>
     <span class="chassis-foot is-right" aria-hidden="true"><i class="foot-collar"></i><i class="foot-body"></i><i class="foot-ring"></i><i class="foot-pad"></i></span>
     <div class="vintage-needle-rail" id="vintageNeedleRail" aria-hidden="true"><i id="vintageNeedle"></i></div>
@@ -557,6 +576,10 @@ window.__onGCastApiAvailable = function (isAvailable) {
                 <span class="radio-mini-thumb" aria-hidden="true" style="background-image:url('img/skins/mini50-thumb.jpg?v=526')"></span>
                 <span class="monitor-set-lab">MINI RADIO 50</span>
               </button>
+              <button type="button" class="monitor-set-ico-btn monitor-radio-card" id="btnRadioSonora" data-radio="sonora" role="option" aria-label="Sonora">
+                <span class="radio-mini-thumb" aria-hidden="true" style="background-image:url('img/skins/sonora-thumb.jpg?v=726')"></span>
+                <span class="monitor-set-lab">SONORA</span>
+              </button>
             </div>
             <div class="monitor-clock-pane settings-page" id="monitorClockPane" aria-label="Clock">
               <div class="clock-theme-list" id="clockThemeList" role="listbox"></div>
@@ -942,6 +965,6 @@ window.__onGCastApiAvailable = function (isAvailable) {
   </button>
 </div>
 <script src="js/native-bridge.js?v=702"></script>
-<script type="module" src="js/main.js?v=725"></script>
+<script type="module" src="js/main.js?v=730"></script>
 </body>
 </html>

@@ -1,13 +1,13 @@
-const APP_VERSION = 'v725';
+const APP_VERSION = 'v730';
 /* Allineata a android/app/build.gradle versionName (fallback se App.getInfo non risponde). */
-const APP_NATIVE_VERSION = '3.14';
+const APP_NATIVE_VERSION = '3.19';
 /* PROVA Classic 70/80: facciata gameplay live proiettata 3D sul cabinet (false = torna esatto a v446) */
 const CLASSIC_LIVE_FACE_3D = true;
 
 /* Skin radio: dichiarato subito (paintDial gira prima del blocco skin in fondo) */
 const RADIO_SKIN_KEY = 'mytuner-radio-skin-v1';
 const CLASSIC_TEXTURE_KEY = 'mytuner-classic-texture';
-const RADIO_SKIN_IDS = new Set(['', 'vintage50', 'mini50']);
+const RADIO_SKIN_IDS = new Set(['', 'vintage50', 'mini50', 'sonora']);
 let radioSkinId = '';
 let classicTexture = 'black';
 let classicFinishExtra = () => {};
@@ -1853,6 +1853,7 @@ async function setNowPlaying(artist, title) {
     if (trackLine) trackLine.classList.add('is-empty');
     lastTrackShift = '';
     lastArtistShift = '';
+    paintSonoraFace();
     return;
   }
 
@@ -1889,6 +1890,7 @@ async function setNowPlaying(artist, title) {
   lastTrackShift = '';
   lastArtistShift = '';
   playMetaEnter();
+  paintSonoraFace();
 }
 
 function setTrackTitle(text) {
@@ -3477,6 +3479,7 @@ function paintStereoPilot() {
 }
 
 function paintStation() {
+  paintSonoraFace();
   paintStereoPilot();
   radio.classList.toggle('is-stereo', Boolean(state.stereo));
   paintViewAvail();
@@ -4113,6 +4116,7 @@ let lastTuneDeg = tuneAngle();
 let tuneAnimToken = 0;
 
 function setTuneRotation(deg, { animate = false } = {}) {
+  paintSonoraFace();
   const rotor = tuneSpin || tuneKnob;
   if (!rotor) return;
   if (!animate) {
@@ -4146,6 +4150,7 @@ let volDegShown = -150 + (5 / 10) * 300;
 let volAnim = 0;
 
 function paintVolume(opts = {}) {
+  paintSonoraFace();
   const animate = opts.animate !== false;
   const target = volumeAngleForSkin(radioSkinId);
   volKnob.setAttribute('aria-valuenow', state.volume.toFixed(1));
@@ -8240,7 +8245,7 @@ function placeTuneBridge(scopeEl = null) {
   if (!bridge || !controls || !lblT || !lblB || !bandBtn) return;
   const portrait = window.matchMedia('(orientation: portrait)').matches
     && !radioRoot?.classList.contains('is-classic-niche-uiscale');
-  if (portrait || radioRoot?.classList.contains('skin-vintage50') || radioRoot?.classList.contains('skin-mini50')) {
+  if (portrait || radioRoot?.classList.contains('skin-vintage50') || radioRoot?.classList.contains('skin-mini50') || radioRoot?.classList.contains('skin-sonora')) {
     bridge.style.display = 'none';
     return;
   }
@@ -8470,7 +8475,7 @@ document.addEventListener('pointerdown', (event) => {
   engine.setVolume(state.volume / 10);
   engine.setTone(state.bass, state.treble);
   if (turningOff || stopping) return;
-  if (event.target.closest('#tuneKnob, .band-body, #btnBand, #btnAuto, #btnPreset, #btnMono, #btnCast, #btnChUp, #btnChDown, #mini50BtnFm, #mini50BtnAm, #mini50ToneKnob, #mini50ToneSlider')) return;
+  if (event.target.closest('#tuneKnob, .band-body, #btnBand, #btnAuto, #btnPreset, #btnMono, #btnCast, #btnChUp, #btnChDown, #mini50BtnFm, #mini50BtnAm, #mini50ToneKnob, #mini50ToneSlider, .sonora-ui')) return;
   ensurePlaying();
 }, true);
 
@@ -9216,7 +9221,7 @@ document.addEventListener('click', (event) => {
     if (el?.contains(event.target)) return;
   }
 
-  if (event.target.closest('#tuneKnob, #volKnob, #mini50BtnFm, #mini50BtnAm, #mini50ToneKnob, #mini50ToneSlider, #btnViewMode, #btnFaceEdit, #btnSpecSettings, #btnPower, #btnStop, #btnCast, #btnBand, #btnAuto, #btnPreset, #btnMono, #btnChUp, #btnChDown, .v50-edit-bar, #v50Paint, .key, .lamp, .controls, .monitor-settings, .monitor-cast, .spec-eq-curtain')) {
+  if (event.target.closest('#tuneKnob, #volKnob, #mini50BtnFm, #mini50BtnAm, #mini50ToneKnob, #mini50ToneSlider, #btnViewMode, #btnFaceEdit, #btnSpecSettings, #btnPower, #btnStop, #btnCast, #btnBand, #btnAuto, #btnPreset, #btnMono, #btnChUp, #btnChDown, .v50-edit-bar, #v50Paint, .key, .lamp, .controls, .monitor-settings, .monitor-cast, .spec-eq-curtain, .sonora-ui')) {
     return;
   }
   if (!event.target.closest('#radio')) return;
@@ -11476,6 +11481,7 @@ function skinSupportsLive3dFace(theme) {
   if (radioSkinId === '' && theme.approachModelClassic) return true;
   if (radioSkinId === 'vintage50' && theme.approachModel) return true;
   if (radioSkinId === 'mini50' && theme.approachModelMini50) return true;
+  if (radioSkinId === 'sonora' && (theme.approach3d || theme.videoRadio3d || theme.approachModel || theme.approachModelClassic)) return true;
   return false;
 }
 
@@ -11507,6 +11513,7 @@ function computeQuadMatrix3d(w, h, tl, tr, bl, br) {
 function skinFaceAspect() {
   if (radioSkinId === 'vintage50') return 978 / 508;
   if (radioSkinId === 'mini50') return 1024 / 738;
+  if (radioSkinId === 'sonora') return 830 / 632;
   return 2.05;
 }
 
@@ -11546,6 +11553,7 @@ function measureClassicLive3dRef() {
     videoCamLoop.active
     && videoCamLoop.theme?.videoRadio3d
     && radioSkinId !== 'mini50'
+    && radioSkinId !== 'sonora'
   );
   if (videoDomFace) {
     const natural = classicVideoNaturalFaceSize();
@@ -11568,6 +11576,11 @@ function measureClassicLive3dRef() {
     const w = Math.round(Math.min(vw * 0.90, 1140, vh * 0.85 * 1.38753));
     const h = Math.round(w * 738 / 1024);
     return { w: Math.max(240, w), h: Math.max(173, h) };
+  }
+  if (radioSkinId === 'sonora') {
+    const w = Math.round(Math.min(vw * 0.90, 1100, vh * 0.82 * (830 / 632)));
+    const h = Math.round(w * 632 / 830);
+    return { w: Math.max(240, w), h: Math.max(180, h) };
   }
   if (vw < vh) {
     const w = Math.round(Math.min(vw * 0.94, 520));
@@ -11678,7 +11691,7 @@ function applyClassicLive3dQuad(quad) {
   const cover = classicVideoPortraitHold();
   if (cover) showClassicStereoFullscreen();
   if (!liveQuadIsSane(quad)) return;
-  if (radioSkinId !== '' && radioSkinId !== 'vintage50' && radioSkinId !== 'mini50') return;
+  if (radioSkinId !== '' && radioSkinId !== 'vintage50' && radioSkinId !== 'mini50' && radioSkinId !== 'sonora') return;
   classicLive3dLastQuad = quad;
   if (classicLive3dSuspendedForZoom) return;
   if (!classicLive3dRef) {
@@ -11822,7 +11835,7 @@ function suspendClassicLive3dForZoom(suspend) {
   }
   if (!classicLive3dSuspendedForZoom) return;
   classicLive3dSuspendedForZoom = false;
-  if (classicLive3dLastQuad && (radioSkinId === '' || radioSkinId === 'vintage50' || radioSkinId === 'mini50') && (sceneWorldBgHandle || sceneApproach3dHandle)) {
+  if (classicLive3dLastQuad && (radioSkinId === '' || radioSkinId === 'vintage50' || radioSkinId === 'mini50' || radioSkinId === 'sonora') && (sceneWorldBgHandle || sceneApproach3dHandle)) {
     classicLive3dActive = false;
     applyClassicLive3dQuad(classicLive3dLastQuad);
   }
@@ -12521,7 +12534,7 @@ function layoutFullscreenFit() {
 
 /* Override nicchia per skin — SEMPRE dal tema corrente (niente misure condivise tra temi). */
 function nicheParamsForSkin(theme, skinId) {
-  const ov = skinId === 'mini50'
+  const ov = skinId === 'mini50' || skinId === 'sonora'
     ? theme.nicheMini50
     : (skinId === 'vintage50' ? theme.nicheVintage50 : theme.nicheClassic);
   return {
@@ -12592,7 +12605,7 @@ function computeThemeNicheRect(theme, skinId) {
   const nh = Math.max(36, (n.h - padY * 2) * dispH);
   const aspect = skinId === 'vintage50'
     ? (978 / 508)
-    : (skinId === 'mini50' ? (1024 / 738) : 2.05);
+    : (skinId === 'mini50' ? (1024 / 738) : (skinId === 'sonora' ? (830 / 632) : 2.05));
   let cw = nw;
   let ch = cw / aspect;
   if (ch > nh) {
@@ -12657,7 +12670,7 @@ function syncThemeStateOnRadio(theme, opts = {}) {
     radio.style.removeProperty('--fit-pad');
   }
   [...radio.classList].forEach((cls) => {
-    if (cls.startsWith('skin-') && cls !== 'skin-vintage50' && cls !== 'skin-mini50') {
+    if (cls.startsWith('skin-') && cls !== 'skin-vintage50' && cls !== 'skin-mini50' && cls !== 'skin-sonora') {
       radio.classList.remove(cls);
     }
   });
@@ -12717,6 +12730,7 @@ function layoutSceneNicheBox() {
     params?.uiScale
     && radioSkinId !== 'vintage50'
     && radioSkinId !== 'mini50'
+    && radioSkinId !== 'sonora'
   );
   if (wantUiScale) radio.classList.add('is-classic-niche-uiscale');
   else clearClassicNicheUiScale(radio);
@@ -12992,7 +13006,7 @@ function videoRadioScreenRect(which) {
   if (!metrics) return null;
   /* Classic e Vintage: lo stesso rettangolo già disegnato dal CSS a riposo lontano.
      Così il 3D non sposta la radio una seconda volta. Mini 50 tiene la nicchia. */
-  if (which === 'far' && radioSkinId !== 'mini50' && metrics.nearBox && metrics.scale > 0) {
+  if (which === 'far' && radioSkinId !== 'mini50' && radioSkinId !== 'sonora' && metrics.nearBox && metrics.scale > 0) {
     const farFit = Number(videoCamLoop.theme?.videoFarFit);
     const s = (Number.isFinite(farFit) ? farFit : 0.88) / metrics.scale;
     const w = metrics.nearBox.w * s;
@@ -13218,7 +13232,7 @@ function videoPlateYawRad(t) {
 }
 
 function videoApproachLocksFarPose(theme = videoCamLoop.theme) {
-  return Boolean(theme?.videoRadio3d && theme.approachVideo !== 'out' && radioSkinId !== 'mini50');
+  return Boolean(theme?.videoRadio3d && theme.approachVideo !== 'out' && radioSkinId !== 'mini50' && radioSkinId !== 'sonora');
 }
 
 /* Scala della radio rispetto al gameplay, alla stessa posa della camera. A fine corsa è 1. */
@@ -13228,7 +13242,7 @@ function videoChassisScale(t, skinId = radioSkinId) {
     : 1;
   const u = Math.max(0, Math.min(1, Number(t) || 0));
   const sBase = scale > 1.001 ? Math.pow(scale, u) / scale : 1;
-  if (skinId === 'mini50' || videoPlateIsFlat()) return sBase;
+  if (skinId === 'mini50' || skinId === 'sonora' || videoPlateIsFlat()) return sBase;
   const ease = 0.72 * u + 0.28 * u * u * (3 - 2 * u);
   return sBase * (0.88 + 0.12 * ease);
 }
@@ -13345,7 +13359,7 @@ function applyVideoCameraFrame(metrics, p, opts = {}) {
     return;
   }
   /* Stessa scala del modello 3D: su salotto avanti la radio nasce già alla misura lontana. */
-  const videoFarShrink = Boolean(videoCamLoop.theme?.videoRadio3d && radioSkinId !== 'mini50');
+  const videoFarShrink = Boolean(videoCamLoop.theme?.videoRadio3d && radioSkinId !== 'mini50' && radioSkinId !== 'sonora');
   const sCh = videoCamLoop.theme?.videoRadio3d
     ? videoChassisScale(t, radioSkinId)
     : (sVid / metrics.scale);
@@ -14922,6 +14936,9 @@ function readGameplayFaceState() {
 
 function approachModelForTheme(theme, opts = {}) {
   if (!theme) return '';
+  if (radioSkinId === 'sonora' && (theme.approach3d || theme.videoRadio3d || theme.approachModel || theme.approachModelClassic)) {
+    return '/img/skins/sonora.glb';
+  }
   if (radioSkinId === 'mini50' && theme.approachModelMini50) {
     return theme.approachModelMini50;
   }
@@ -15766,6 +15783,13 @@ function applyLiveChassisFace(skinId = radioSkinId) {
     chassis.style.setProperty('background-position', 'center', 'important');
     chassis.style.setProperty('background-repeat', 'no-repeat', 'important');
     metalBits.forEach((el) => el.style.setProperty('display', 'none', 'important'));
+  } else if (skinId === 'sonora') {
+    chassis.style.setProperty('background-color', 'transparent', 'important');
+    chassis.style.setProperty('background-image', 'url("/img/skins/sonora-face.png?v=730")', 'important');
+    chassis.style.setProperty('background-size', '100% 100%', 'important');
+    chassis.style.setProperty('background-position', 'center', 'important');
+    chassis.style.setProperty('background-repeat', 'no-repeat', 'important');
+    metalBits.forEach((el) => el.style.setProperty('display', 'none', 'important'));
   } else {
     chassis.style.removeProperty('background-color');
     chassis.style.removeProperty('background-image');
@@ -15823,6 +15847,176 @@ function openTexturePane(on, opts = {}) {
   scheduleRemoteState();
 }
 
+let sonoraBound = false;
+
+function sonoraInfo() {
+  const spec = bandSpec();
+  const freq = currentFreq();
+  const span = spec.max - spec.min || 1;
+  const p = clamp((freq - spec.min) / span, 0, 1);
+  const freqText = state.band === 'fm'
+    ? `FM  ${freq.toFixed(1)} MHz`
+    : `AM  ${Math.round(freq)} kHz`;
+  let line2 = '';
+  if (state.power) {
+    const track = [currentTrackArtist, currentTrackTitle].filter(Boolean).join(' · ');
+    const name = state.locked?.name || '';
+    if (state.stopped) line2 = 'PAUSA';
+    else if (track) line2 = track;
+    else if (name) line2 = name;
+    else line2 = 'IN ONDA';
+  }
+  return { power: state.power, stopped: state.stopped, volume: state.volume, p, freqText, line2 };
+}
+
+function sonoraApi() {
+  return {
+    getInfo: sonoraInfo,
+    onTuneDelta(delta) {
+      remoteTuneLeave = null;
+      const spec = bandSpec();
+      const full = (300 * Math.PI) / 180;
+      setFreq(currentFreq() + (delta / full) * (spec.max - spec.min) * 0.16, { drag: true });
+    },
+    onTuneEnd() {
+      remoteTuneLeave = null;
+      settleTune();
+    },
+    onVolumeDelta(delta) {
+      const before = state.volume;
+      const full = (300 * Math.PI) / 180;
+      state.volume = clamp(before + (delta / full) * 10, 0, 10);
+      if (state.volume === before) return;
+      paintVolume({ animate: false });
+      if (videoAudioLatched) setStationVideoGain();
+      if (castUi.casting) {
+        muteTabletAudio(true);
+        setCastVolume(state.volume / 10);
+      } else if (iosBgHandoff) {
+        audio.volume = clamp(state.volume / 10, 0, 1);
+      } else if (!videoAudioLatched) {
+        engine.setVolume(state.volume / 10);
+      }
+    },
+    onVolumeEnd() { persistFace(); },
+    onKey(role) {
+      playKeyClick();
+      if (role === 'power') setPower(!state.power);
+      else if (!state.power) return;
+      else if (role === 'play') toggleStop();
+      else if (role === 'band') setBand(state.band === 'fm' ? 'am' : 'fm');
+      else if (role === 'prev') stepStation(-1);
+      else if (role === 'next') stepStation(1);
+    }
+  };
+}
+
+function paintSonoraFace() {
+  const root = document.getElementById('sonoraUi');
+  if (!root || radioSkinId !== 'sonora') return;
+  const info = sonoraInfo();
+  const freq = document.getElementById('sonoraFreq');
+  const status = document.getElementById('sonoraStatus');
+  const needle = document.getElementById('sonoraNeedle');
+  const volImg = document.querySelector('#sonoraVol img');
+  const tuneImg = document.querySelector('#sonoraTune img');
+  root.classList.toggle('is-on', info.power);
+  if (freq) freq.textContent = info.power ? info.freqText : '';
+  if (status) status.textContent = info.power ? info.line2 : '';
+  if (needle) needle.style.transform = `rotate(${-79 + info.p * 158}deg)`;
+  if (volImg) volImg.style.transform = `rotate(${volumeAngleForSkin('sonora')}deg)`;
+  if (tuneImg) tuneImg.style.transform = `rotate(${tuneAngleForSkin('sonora')}deg)`;
+  const vol = document.getElementById('sonoraVol');
+  if (vol) vol.setAttribute('aria-valuenow', state.volume.toFixed(1));
+}
+
+function bindSonoraKnob(el, onDelta, onEnd) {
+  if (!el) return;
+  let last = 0;
+  let pid = null;
+  const ang = (e) => {
+    const r = el.getBoundingClientRect();
+    return Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2));
+  };
+  el.addEventListener('pointerdown', (e) => {
+    if (e.button != null && e.button !== 0) return;
+    pid = e.pointerId;
+    last = ang(e);
+    try { el.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    e.preventDefault();
+    e.stopPropagation();
+  });
+  el.addEventListener('pointermove', (e) => {
+    if (pid !== e.pointerId) return;
+    const a = ang(e);
+    let d = a - last;
+    if (d > Math.PI) d -= Math.PI * 2;
+    if (d < -Math.PI) d += Math.PI * 2;
+    last = a;
+    if (Math.abs(d) > 0.0001) onDelta(d);
+    e.stopPropagation();
+  });
+  const up = (e) => {
+    if (pid !== e.pointerId) return;
+    pid = null;
+    onEnd?.();
+  };
+  el.addEventListener('pointerup', up);
+  el.addEventListener('pointercancel', up);
+}
+
+function bindSonoraControls() {
+  if (sonoraBound) return;
+  const root = document.getElementById('sonoraUi');
+  if (!root) return;
+  sonoraBound = true;
+  const api = sonoraApi();
+  root.querySelectorAll('[data-sonora]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      api.onKey(btn.dataset.sonora);
+    });
+  });
+  bindSonoraKnob(document.getElementById('sonoraVol'), api.onVolumeDelta, api.onVolumeEnd);
+  bindSonoraKnob(document.getElementById('sonoraTune'), api.onTuneDelta, api.onTuneEnd);
+  const tone = document.getElementById('sonoraTone');
+  if (!tone) return;
+  const saved = Number(localStorage.getItem('mytuner-sonora-tone-v1'));
+  const setTone = (v) => {
+    const x = Math.max(-1, Math.min(1, v));
+    tone.style.transform = `translate(-50%, -50%) translateX(${x * 18}px)`;
+    try { localStorage.setItem('mytuner-sonora-tone-v1', String(x)); } catch (e) { /* ignore */ }
+  };
+  setTone(Number.isFinite(saved) ? saved : 0);
+  let tonePid = null;
+  let origin = 0;
+  let originX = 0;
+  tone.addEventListener('pointerdown', (e) => {
+    tonePid = e.pointerId;
+    origin = Number(localStorage.getItem('mytuner-sonora-tone-v1')) || 0;
+    originX = e.clientX;
+    try { tone.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    e.preventDefault();
+    e.stopPropagation();
+  });
+  tone.addEventListener('pointermove', (e) => {
+    if (tonePid !== e.pointerId) return;
+    setTone(origin + (e.clientX - originX) / 36);
+    e.stopPropagation();
+  });
+  const endTone = (e) => {
+    if (tonePid !== e.pointerId) return;
+    tonePid = null;
+  };
+  tone.addEventListener('pointerup', endTone);
+  tone.addEventListener('pointercancel', endTone);
+}
+
+function syncSonoraRadio() {
+  bindSonoraControls();
+  paintSonoraFace();
+}
+
 function applyRadioSkin(opts = {}) {
   try {
     if (!radio) return;
@@ -15830,11 +16024,14 @@ function applyRadioSkin(opts = {}) {
     radio.classList.remove('skin-newvintage50');
     const v50 = radioSkinId === 'vintage50';
     const m50 = radioSkinId === 'mini50';
+    const sonora = radioSkinId === 'sonora';
     radio.classList.toggle('skin-vintage50', v50);
     radio.classList.toggle('skin-mini50', m50);
+    radio.classList.toggle('skin-sonora', sonora);
+    try { syncSonoraRadio(); } catch (e) { /* ignore */ }
     try { applyLiveChassisFace(radioSkinId); } catch (e) { /* ignore */ }
     try { applyClassicTexture(); } catch (e) { /* ignore */ }
-    if ((v50 || m50) && state.viewMode === 'video') {
+    if ((v50 || m50 || sonora) && state.viewMode === 'video') {
       try { if (panelZoomMode === 'tv') setPanelZoom(''); } catch (e) { /* ignore */ }
       try { toggleViewMode({ silent: true, restoreSettings: false }); } catch (e) { /* ignore */ }
     }
@@ -15916,7 +16113,7 @@ function selectRadioSkin(id, opts = {}) {
   }
   const label = radioSkinId === 'vintage50'
     ? 'VINTAGE 50'
-    : (radioSkinId === 'mini50' ? 'MINI RADIO 50' : 'CLASSIC 70/80');
+    : (radioSkinId === 'mini50' ? 'MINI RADIO 50' : (radioSkinId === 'sonora' ? 'SONORA' : 'CLASSIC 70/80'));
   if (!opts.silent) flash(label, true);
   if (!opts.keepSettings) {
     try {
@@ -15934,7 +16131,7 @@ function selectRadioSkin(id, opts = {}) {
 }
 
 /* ——— Swipe bordo: carosello radio fluido (preload immagini, niente gemello caldo) ——— */
-const RADIO_SKIN_ORDER = ['', 'vintage50', 'mini50'];
+const RADIO_SKIN_ORDER = ['', 'vintage50', 'mini50', 'sonora'];
 const SKIN_SLIDE_EDGE = 44;
 const SKIN_SLIDE_COMMIT = 72;
 const SKIN_SLIDE_MS = 340;
@@ -15956,6 +16153,7 @@ function flushPendingSkinCommit() {
 }
 
 const RADIO_SKIN_PRELOAD_URLS = [
+  '/img/skins/sonora-thumb.jpg',
   '/img/skins/mini50-face.webp?v=488',
   '/img/skins/mini50-vol-spin.png?v=488',
   '/img/skins/mini50-tune-spin.png?v=488',
@@ -16296,12 +16494,14 @@ function decorateSkinGhost(ghost, ghostChassis, nextId) {
   if (!ghost || !ghostChassis) return;
   const v50 = nextId === 'vintage50';
   const m50 = nextId === 'mini50';
+  const sonora = nextId === 'sonora';
   ghost.classList.toggle('skin-vintage50', v50);
   ghost.classList.toggle('skin-mini50', m50);
+  ghost.classList.toggle('skin-sonora', sonora);
   /* Classic legno: la radio in arrivo è già della texture scelta, non metal che poi cambia. */
-  ghost.classList.toggle('texture-wood', !v50 && !m50 && classicTexture === 'wood');
+  ghost.classList.toggle('texture-wood', !v50 && !m50 && !sonora && classicTexture === 'wood');
   ghost.classList.toggle('is-display-edit', Boolean((v50 || m50) && displayEditOn));
-  if (v50 || m50) {
+  if (v50 || m50 || sonora) {
     ghostChassis.querySelectorAll('.glass').forEach((el) => el.classList.remove('is-video'));
     ghostChassis.querySelectorAll('.video-panel').forEach((el) => {
       el.hidden = true;
@@ -16326,6 +16526,15 @@ function decorateSkinGhost(ghost, ghostChassis, nextId) {
     ghostChassis.querySelectorAll('.metal, .sheen, .vignette, .bezel-lip, .speaker-grille').forEach((el) => {
       el.style.setProperty('display', 'none', 'important');
     });
+  } else if (sonora) {
+    ghostChassis.style.setProperty('background-color', 'transparent', 'important');
+    ghostChassis.style.setProperty('background-image', 'url("/img/skins/sonora-face.png?v=730")', 'important');
+    ghostChassis.style.setProperty('background-size', '100% 100%', 'important');
+    ghostChassis.style.setProperty('background-position', 'center', 'important');
+    ghostChassis.style.setProperty('background-repeat', 'no-repeat', 'important');
+    ghostChassis.querySelectorAll('.metal, .sheen, .vignette, .bezel-lip, .speaker-grille').forEach((el) => {
+      el.style.setProperty('display', 'none', 'important');
+    });
   } else {
     ghostChassis.style.removeProperty('background-color');
     ghostChassis.style.removeProperty('background-image');
@@ -16340,7 +16549,7 @@ function decorateSkinGhost(ghost, ghostChassis, nextId) {
   /* Smartphone: la radio in arrivo nasce già alla misura Standard/Full (niente ridimensionamento al commit). */
   applyPhoneRadioSizeClasses(ghost);
   /* Classic: linea TUNING→FM già misurata sul ghost (niente ricomposizione al commit). */
-  if (!v50 && !m50) {
+  if (!v50 && !m50 && !sonora) {
     void ghostChassis.offsetWidth;
     try { placeTuneBridge(ghostChassis); } catch (e) { /* ignore */ }
   }
@@ -16369,7 +16578,7 @@ function buildRadioSkinGhost(nextId) {
   });
 
   /* Nicchia/formato PROPRI della radio in arrivo sul TEMA corrente */
-  const nicheSkin = nextId === 'vintage50' ? 'vintage50' : (nextId === 'mini50' ? 'mini50' : 'classic');
+  const nicheSkin = nextId === 'vintage50' ? 'vintage50' : (nextId === 'mini50' ? 'mini50' : (nextId === 'sonora' ? 'sonora' : 'classic'));
   const nicheSkinId = nicheSkin === 'classic' ? '' : nicheSkin;
   /* Video (Natale): la nicchia lontana rimpicciolirebbe la radio in arrivo, poi il commit la riallargherebbe. */
   const videoDrivesSize = Boolean(videoCamLoop.active && videoCamLoop.themeId === bgThemeId);
@@ -16875,7 +17084,7 @@ function onSkinSlidePointerMove(event) {
     built.ghostChassis.style.setProperty('max-width', 'none', 'important');
     built.ghostChassis.style.setProperty('max-height', 'none', 'important');
     /* Classic: linea già a misura sulla scocca congelata (prima che scorra in vista). */
-    if (skinSlide.nextId !== 'vintage50' && skinSlide.nextId !== 'mini50') {
+    if (skinSlide.nextId !== 'vintage50' && skinSlide.nextId !== 'mini50' && skinSlide.nextId !== 'sonora') {
       void built.ghostChassis.offsetWidth;
       try { placeTuneBridge(built.ghostChassis); } catch (e) { /* ignore */ }
     }
@@ -18511,7 +18720,7 @@ function phoneRadioSizeFrozen(el) {
 function applyPhoneRadioSizeClasses(el) {
   if (!el || phoneRadioSizeFrozen(el)) return false;
   const on = phoneRadioSizeApplies(el);
-  const isClassic = !el.classList.contains('skin-vintage50') && !el.classList.contains('skin-mini50');
+  const isClassic = !el.classList.contains('skin-vintage50') && !el.classList.contains('skin-mini50') && !el.classList.contains('skin-sonora');
   const small = on && phoneRadioSize === 'standard' && isClassic;
   const full = on && phoneRadioSize === 'full';
   const changed = el.classList.contains('is-classic-phone-small') !== small
