@@ -1,6 +1,6 @@
-const APP_VERSION = 'v730';
+const APP_VERSION = 'v731';
 /* Allineata a android/app/build.gradle versionName (fallback se App.getInfo non risponde). */
-const APP_NATIVE_VERSION = '3.19';
+const APP_NATIVE_VERSION = '3.20';
 /* PROVA Classic 70/80: facciata gameplay live proiettata 3D sul cabinet (false = torna esatto a v446) */
 const CLASSIC_LIVE_FACE_3D = true;
 
@@ -11427,9 +11427,12 @@ function parkWorld3dBgHandle(handle, themeId) {
 
 /** Gameplay soggiorno: il modello radio 3D resta SEMPRE nascosto (si usa la DOM). */
 function setParkedWorldModelVisible(visible) {
-  if (!themeUsesParked3dBg(BG_THEMES.find((t) => t.id === bgThemeId))) return;
-  if (!world3dBgAlive()) return;
-  try { sceneWorldBgHandle?.setModelVisible?.(Boolean(visible)); } catch (e) { /* ignore */ }
+  const show = Boolean(visible);
+  const theme = BG_THEMES.find((t) => t.id === bgThemeId);
+  if (!themeUsesParked3dBg(theme) && show) return;
+  try { sceneWorldBgHandle?.setModelVisible?.(show); } catch (e) { /* ignore */ }
+  try { sceneApproach3dHandle?.setModelVisible?.(show); } catch (e) { /* ignore */ }
+  try { bootParkedHandle?.setModelVisible?.(show); } catch (e) { /* ignore */ }
 }
 
 /**
@@ -15785,7 +15788,7 @@ function applyLiveChassisFace(skinId = radioSkinId) {
     metalBits.forEach((el) => el.style.setProperty('display', 'none', 'important'));
   } else if (skinId === 'sonora') {
     chassis.style.setProperty('background-color', 'transparent', 'important');
-    chassis.style.setProperty('background-image', 'url("/img/skins/sonora-face.png?v=730")', 'important');
+    chassis.style.setProperty('background-image', 'url("/img/skins/sonora-face.png?v=731")', 'important');
     chassis.style.setProperty('background-size', '100% 100%', 'important');
     chassis.style.setProperty('background-position', 'center', 'important');
     chassis.style.setProperty('background-repeat', 'no-repeat', 'important');
@@ -15923,7 +15926,7 @@ function paintSonoraFace() {
   root.classList.toggle('is-on', info.power);
   if (freq) freq.textContent = info.power ? info.freqText : '';
   if (status) status.textContent = info.power ? info.line2 : '';
-  if (needle) needle.style.transform = `rotate(${-79 + info.p * 158}deg)`;
+  if (needle) needle.style.transform = `rotate(${-56 + info.p * 112}deg)`;
   if (volImg) volImg.style.transform = `rotate(${volumeAngleForSkin('sonora')}deg)`;
   if (tuneImg) tuneImg.style.transform = `rotate(${tuneAngleForSkin('sonora')}deg)`;
   const vol = document.getElementById('sonoraVol');
@@ -16086,10 +16089,8 @@ function selectRadioSkin(id, opts = {}) {
   }
   /* Su soggiorno/falegname: radio DOM sempre visibile sopra il world (mai stanza vuota). */
   revealBootWorldChassis();
-  /* Gameplay soggiorno: modello 3D sempre spento (mai sottofondo durante/dopo lo switch). */
-  if (!radio?.classList.contains('is-skin-sliding')) {
-    setParkedWorldModelVisible(false);
-  }
+  /* Gameplay soggiorno: la radio 3D (spesso la Classic caricata all'avvio) non resta dietro Mini o Sonora. */
+  setParkedWorldModelVisible(false);
   /* Il video è esclusivo della Classic 70/80: passando ad altre radio torna subito al segnale radio normale */
   if (!supportsVideoSkin() && state.viewMode === 'video') {
     try { if (panelZoomMode === 'tv') setPanelZoom(''); } catch (e) { /* ignore */ }
@@ -16528,7 +16529,7 @@ function decorateSkinGhost(ghost, ghostChassis, nextId) {
     });
   } else if (sonora) {
     ghostChassis.style.setProperty('background-color', 'transparent', 'important');
-    ghostChassis.style.setProperty('background-image', 'url("/img/skins/sonora-face.png?v=730")', 'important');
+    ghostChassis.style.setProperty('background-image', 'url("/img/skins/sonora-face.png?v=731")', 'important');
     ghostChassis.style.setProperty('background-size', '100% 100%', 'important');
     ghostChassis.style.setProperty('background-position', 'center', 'important');
     ghostChassis.style.setProperty('background-repeat', 'no-repeat', 'important');
@@ -16700,8 +16701,8 @@ function warmVintageSkin() {
 }
 
 function skinSlideChassisFilter(skinId) {
-  /* Mini 50: tenere il drop-shadow (filter:none → lampo di tono al passaggio). */
-  if (skinId === 'mini50') {
+  /* Mini 50 e Sonora: tenere il drop-shadow (filter:none → lampo di tono al passaggio). */
+  if (skinId === 'mini50' || skinId === 'sonora') {
     const niche = radio?.classList.contains('is-scene-niche');
     return niche
       ? 'drop-shadow(0 6px 10px rgba(0, 0, 0, 0.42))'
@@ -16721,8 +16722,8 @@ function skinSlideSetOffsets(dxOut, dxIn, settling, opts = {}) {
   const inEase = settling
     ? `transform ${inMs}ms cubic-bezier(0.22, 1, 0.36, 1)`
     : 'none';
-  const liveSkin = radioSkinId === 'mini50' ? 'mini50' : (radioSkinId === 'vintage50' ? 'vintage50' : '');
-  const ghostSkin = skinSlide.nextId === 'mini50' ? 'mini50' : (skinSlide.nextId === 'vintage50' ? 'vintage50' : '');
+  const liveSkin = radioSkinId === 'mini50' ? 'mini50' : (radioSkinId === 'sonora' ? 'sonora' : (radioSkinId === 'vintage50' ? 'vintage50' : ''));
+  const ghostSkin = skinSlide.nextId === 'mini50' ? 'mini50' : (skinSlide.nextId === 'sonora' ? 'sonora' : (skinSlide.nextId === 'vintage50' ? 'vintage50' : ''));
   chassis.style.transition = outEase;
   chassis.style.transform = `translate3d(${dxOut}px, 0, 0)`;
   chassis.style.opacity = '1';
@@ -16891,7 +16892,7 @@ function finishRadioSkinSlide(commit) {
       flash(
         target === 'vintage50'
           ? 'VINTAGE 50'
-          : (target === 'mini50' ? 'MINI RADIO 50' : 'CLASSIC 70/80'),
+          : (target === 'mini50' ? 'MINI RADIO 50' : (target === 'sonora' ? 'SONORA' : 'CLASSIC 70/80')),
         true
       );
     };
