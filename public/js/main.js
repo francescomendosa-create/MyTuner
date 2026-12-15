@@ -1,4 +1,4 @@
-const APP_VERSION = 'v731';
+const APP_VERSION = 'v732';
 /* Allineata a android/app/build.gradle versionName (fallback se App.getInfo non risponde). */
 const APP_NATIVE_VERSION = '3.20';
 /* PROVA Classic 70/80: facciata gameplay live proiettata 3D sul cabinet (false = torna esatto a v446) */
@@ -12036,6 +12036,7 @@ async function bootParkedSceneWorld(opts = {}) {
           radio?.classList.remove('has-scene-bg', 'is-scene-approaching', 'is-scene-arriving');
           radio?.style.removeProperty('--scene-bg');
           try { clearClassicLive3dFace(); } catch (e) { /* ignore */ }
+          scheduleStableGameplayPose(40);
           window.setTimeout(() => {
             if (sceneWorldBgHandle !== handle || bgThemeId !== theme.id) return;
             try { captureWorldParkFreeze(handle); } catch (e) { /* ignore */ }
@@ -12140,9 +12141,22 @@ function ensureStableGameplayPose() {
   const c = radio.classList;
   if (c.contains('is-scene-approaching') || c.contains('is-scene-arriving')) return;
   if (c.contains('is-skin-sliding') || skinSlide || edit3dOn || displayEditOn) return;
-  if (classicLive3dActive || classicFaceSettled || c.contains('is-live-3d-face')) {
+  /* Pin residuo post-carrellata (fixed left/top/w/h): sempre sganciare, anche se i flag JS sono incoerenti. */
+  const stuckPin = Boolean(
+    classicLive3dActive
+    || classicFaceSettled
+    || c.contains('is-live-3d-face')
+    || (chassis.style.position === 'fixed' && chassis.style.left && !c.contains('is-scene-niche'))
+  );
+  if (stuckPin) {
     try { clearClassicLive3dFace(); } catch (e) { /* ignore */ }
+    try { clearChassisApproachPin(); } catch (e) { /* ignore */ }
   }
+  const themeNow = BG_THEMES.find((t) => t.id === bgThemeId);
+  if (themeNow && !themeNow.niche && !themeNow.nicheMini50 && !themeNow.nicheVintage50 && !themeNow.nicheClassic) {
+    try { clearSceneNicheState(radio); } catch (e) { /* ignore */ }
+  }
+  clearPoseNicheLock();
   revealBootWorldChassis();
   try { layoutFullscreenFit(); } catch (e) { /* ignore */ }
   try { layoutSceneNicheBox(); } catch (e) { /* ignore */ }
@@ -14826,6 +14840,10 @@ function pinChassisToApproachRect(rect) {
 
 function clearPoseNicheLock() {
   poseNicheLock = false;
+  const theme = BG_THEMES.find((t) => t.id === bgThemeId);
+  if (theme && !theme.niche && !theme.nicheMini50 && !theme.nicheVintage50 && !theme.nicheClassic) {
+    try { clearSceneNicheState(radio); } catch (e) { /* ignore */ }
+  }
 }
 
 function readGameplayFaceState() {
@@ -14992,7 +15010,8 @@ async function playSceneApproach3D(theme, opts = {}) {
       radio?.classList.add('has-world-3d-bg');
       radio?.classList.remove('has-scene-bg', 'is-scene-approaching', 'is-scene-arriving');
       radio?.style.removeProperty('--scene-bg');
-      /* Congela la posizione attuale senza tenere is-live-3d-face (evita alto-sinistra). */
+      /* Handoff breve, poi SEMPRE layout CSS naturale (come gli altri temi).
+         Prima restava il pin del quad 3D → radio spesso più piccola. */
       if (useLiveDomFace) settleClassicFaceAfterApproach();
       else clearClassicLive3dFace();
       if (chassis) {
@@ -15007,6 +15026,12 @@ async function playSceneApproach3D(theme, opts = {}) {
           try { captureWorldParkFreeze(parkedHandle); } catch (e) { /* ignore */ }
         }, 150);
       }
+      scheduleStableGameplayPose(40);
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          try { ensureStableGameplayPose(); } catch (e) { /* ignore */ }
+        });
+      });
       try { opts.onComplete?.(); } catch (e) { /* ignore */ }
       return;
     }
@@ -15021,6 +15046,7 @@ async function playSceneApproach3D(theme, opts = {}) {
     sceneApproach3dHandle = null;
     stopSceneApproach({ keepGen: true });
     try { applyV50Zoom(); } catch (e) { /* ignore */ }
+    scheduleStableGameplayPose(40);
     try { opts.onComplete?.(); } catch (e) { /* ignore */ }
   };
   const failToStableGameplay = () => {
@@ -18711,10 +18737,13 @@ function phoneRadioSizeApplies(el) {
   return !c.contains('is-fit-fullscreen') && !c.contains('is-scene-niche');
 }
 
-/* Durante carrellata / facciata 3D la misura non cambia (la camera è calibrata sul .chassis). */
+/* Durante carrellata / facciata 3D / pin post-arrivo la misura non cambia. */
 function phoneRadioSizeFrozen(el) {
   const c = el?.classList;
-  return Boolean(c && (c.contains('is-scene-approaching') || c.contains('is-scene-arriving') || c.contains('is-live-3d-face')));
+  return Boolean(
+    classicFaceSettled
+    || (c && (c.contains('is-scene-approaching') || c.contains('is-scene-arriving') || c.contains('is-live-3d-face')))
+  );
 }
 
 /** Classi di dimensione per una radio (live o ghost dello slide): sincrono, niente ricalcolo dopo. */
